@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { rutaInternaSegura } from "@/lib/seguridad/redireccion";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
 import { formatoFechaHora } from "@/lib/resumen/entrega";
 import { enviarOGuardar, usuarioActualId } from "@/lib/offline/cola-navegador";
+import CampoSugerencias from "./campo-sugerencias";
 import { PROCESOS, PROCESO_LABELS, type Proceso } from "@/lib/produccion/asignaciones";
 import {
   MATERIALES_SUGERIDOS,
@@ -30,7 +31,7 @@ import {
   estiloBotonSecundario,
   estiloCampo,
 } from "@/app/produccion/asignaciones/modal";
-import { COLORES_MATERIAL, InsigniaMaterial, luzMaterial } from "@/app/produccion/material-parte";
+import { COLORES_MATERIAL, MuestraMaterial } from "@/app/produccion/material-parte";
 
 interface Fila {
   clave: number;
@@ -89,8 +90,7 @@ function numero(n: number): string {
   return n.toLocaleString("es-MX", { maximumFractionDigits: 2 });
 }
 
-const GRID = "sm:grid-cols-[minmax(0,1fr)_6rem_6rem_7rem_2.5rem]";
-
+const GRID = "sm:grid-cols-[minmax(0,1fr)_6rem_6rem_7rem]";
 
 function claveBorrador(itemId: string): string {
   return `despiece-borrador-${itemId}`;
@@ -216,8 +216,16 @@ export default function DespieceEditor({
   const cambiado = !mismasLineas(actuales, base);
   const distintoDeLaSugerencia = !mismasLineas(actuales, sugerencia.lineas);
   const pendientesDeRevisar = filas.filter((f) => f.aviso && !revisadas.has(f.clave));
-  // Los materiales que hay en el despiece, para la leyenda de colores.
-  const tiposUsados = [...new Set(filas.map((f) => tipoMaterial(f.material, f.descripcion)))];
+  // Las partes seguidas del mismo material se presentan bajo un solo encabezado. Solo se agrupa lo que
+  // ya está junto: el orden no cambia, así que una fila no se mueve (ni pierde el foco) mientras se
+  // escribe su material. `partesDelGrupo[i]` > 0 marca la fila que abre un grupo y cuántas partes trae.
+  const tipos = filas.map((f) => tipoMaterial(f.material, f.descripcion));
+  const partesDelGrupo = tipos.map((t, i) => {
+    if (i > 0 && tipos[i - 1] === t) return 0;
+    let n = 1;
+    while (tipos[i + n] === t) n++;
+    return n;
+  });
 
   // Borrador de un trabajo anterior sin guardar.
   useEffect(() => {
@@ -571,52 +579,67 @@ export default function DespieceEditor({
         </p>
       )}
 
-      {tiposUsados.length > 0 && (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-600" aria-label="Materiales del despiece">
-          {tiposUsados.map((t) => (
-            <li key={t} className="flex items-center gap-1.5">
-              <InsigniaMaterial tipo={t} tamano="sm" />
-              {COLORES_MATERIAL[t].etiqueta}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <div className="flex flex-col gap-3">
+      {/* Una sola lista: el material es el encabezado de sus partes, que van separadas por una línea fina. */}
+      <div className="overflow-hidden rounded-xl border border-slate-200">
         {filas.map((f, i) => {
           const piezas = leerCantidad(f.piezas);
           const caido = !!f.hijoId && idsCaidos.has(f.hijoId);
           const asignada = !!f.parteId && partesAsignadas.includes(f.parteId);
-          const tipo = tipoMaterial(f.material, f.descripcion);
+          const tipo = tipos[i];
+          const abreGrupo = partesDelGrupo[i];
           return (
-            <div
-              key={f.clave}
-              // La tarjeta se ilumina con el color de su material.
-              className="rounded-xl border p-3 transition-shadow"
-              style={luzMaterial(tipo)}
-              title={COLORES_MATERIAL[tipo].etiqueta}
-            >
-            <div className={`grid grid-cols-2 items-end gap-2 ${GRID}`}>
-              <div className="col-span-full flex flex-wrap items-center gap-2 text-xs">
-                <InsigniaMaterial tipo={tipo} />
-                <span className="font-medium text-slate-700">{COLORES_MATERIAL[tipo].etiqueta}</span>
-                <span className="text-slate-500">· Parte {i + 1}</span>
+            <Fragment key={f.clave}>
+              {abreGrupo > 0 && (
+                <div className={`flex items-center gap-2.5 px-4 pb-1 pt-4 ${i > 0 ? "border-t border-slate-200" : ""}`}>
+                  <MuestraMaterial tipo={tipo} />
+                  <span className="text-sm font-medium text-slate-900">{COLORES_MATERIAL[tipo].etiqueta}</span>
+                  {abreGrupo > 1 && <span className="text-xs text-slate-500">{abreGrupo} partes</span>}
+                </div>
+              )}
+              <div className={`px-4 py-3 ${abreGrupo > 0 ? "" : "border-t border-slate-100"}`}>
+            <div className={`grid grid-cols-2 items-end gap-x-3 gap-y-2.5 ${GRID}`}>
+              <div className="col-span-full flex flex-wrap items-center gap-x-2 text-xs">
+                <span className="font-medium text-slate-600">Parte {i + 1}</span>
                 {asignada && <span className="text-slate-500">· asignada a un equipo</span>}
-                {puedeEditar && (
-                  <button
-                    type="button"
-                    onClick={() => empezarDivision(f)}
-                    disabled={asignada}
-                    title={
-                      asignada
-                        ? "Ya está asignada a un equipo: no se puede dividir"
-                        : "Separar esta línea en dos o más partes que se entregan por aparte"
-                    }
-                    className="ml-auto font-medium text-sky-700 hover:underline disabled:text-slate-400 disabled:no-underline"
-                  >
-                    Dividir en partes
-                  </button>
-                )}
+                <span className="ml-auto flex items-center gap-1">
+                  {puedeEditar && (
+                    <button
+                      type="button"
+                      onClick={() => empezarDivision(f)}
+                      disabled={asignada}
+                      title={
+                        asignada
+                          ? "Ya está asignada a un equipo: no se puede dividir"
+                          : "Separar esta línea en dos o más partes que se entregan por aparte"
+                      }
+                      className="rounded-md px-2 py-1 font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:text-slate-400 disabled:hover:bg-transparent pointer-coarse:min-h-11"
+                    >
+                      Dividir en partes
+                    </button>
+                  )}
+                  {puedeEditar && (
+                    <button
+                      type="button"
+                      onClick={() => quitar(f.clave)}
+                      disabled={filas.length <= 1 || asignada}
+                      aria-label={`Quitar la línea ${i + 1}`}
+                      title={asignada ? "Ya está asignada a un equipo: no se puede quitar" : "Quitar la línea"}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:h-11 pointer-coarse:w-11"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                        strokeLinecap="round"
+                        className="h-4 w-4"
+                        aria-hidden="true"
+                      >
+                        <path d="M18 6 6 18M6 6l12 12" />
+                      </svg>
+                    </button>
+                  )}
+                </span>
               </div>
               {dividiendo?.clave === f.clave && (
                 <div className="col-span-full flex flex-col gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3">
@@ -655,31 +678,50 @@ export default function DespieceEditor({
                   </div>
                 </div>
               )}
-              <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
-                <span className="font-medium text-slate-600">Pasa por</span>
+              <div
+                role="group"
+                aria-label="Pasa por"
+                className="col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
+              >
                 {PROCESOS.map((p) => {
                   const pasa = !f.omitidos.includes(p);
                   // Una parte debe pasar al menos por un proceso: el último marcado no se quita.
                   const ultimo = pasa && f.omitidos.length === PROCESOS.length - 1;
                   return (
+                    // La casilla sigue ahí (teclado y lectores de pantalla); lo que se ve es el chip.
                     <label
                       key={p}
-                      className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
-                        pasa ? "border-slate-300 bg-white text-slate-800" : "border-dashed border-slate-300 text-slate-400 line-through"
-                      } ${puedeEditar && !ultimo ? "cursor-pointer" : ""}`}
+                      className={`relative flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-500 ${
+                        pasa
+                          ? "border-slate-300 text-slate-800"
+                          : "border-dashed border-slate-300 text-slate-400 line-through"
+                      } ${puedeEditar && !ultimo ? "cursor-pointer hover:bg-slate-100" : ""}`}
                     >
                       <input
                         type="checkbox"
                         checked={pasa}
                         disabled={!puedeEditar || ultimo}
                         onChange={() => alternarProceso(f.clave, p)}
-                        className="h-3.5 w-3.5"
+                        className="sr-only"
                       />
+                      {pasa && (
+                        <svg
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={3}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="h-3 w-3"
+                          aria-hidden="true"
+                        >
+                          <path d="m5 12.5 4.5 4.5L19 7.5" />
+                        </svg>
+                      )}
                       {PROCESO_LABELS[p]}
                     </label>
                   );
                 })}
-                {f.omitidos.length === 0 && <span className="text-slate-500">todos, lo normal</span>}
               </div>
               <Campo etiqueta="Descripción" className="col-span-full">
                 <input
@@ -691,21 +733,21 @@ export default function DespieceEditor({
                 />
               </Campo>
               <Campo etiqueta="Material">
-                <input
+                <CampoSugerencias
                   value={f.material}
-                  onChange={(e) => cambiar(f.clave, "material", e.target.value)}
+                  onChange={(v) => cambiar(f.clave, "material", v)}
                   readOnly={!puedeEditar}
-                  list="materiales-despiece"
+                  sugerencias={MATERIALES_SUGERIDOS}
                   maxLength={60}
                   className={estiloCampo}
                 />
               </Campo>
               <Campo etiqueta="Unidad">
-                <input
+                <CampoSugerencias
                   value={f.unidad}
-                  onChange={(e) => cambiar(f.clave, "unidad", e.target.value)}
+                  onChange={(v) => cambiar(f.clave, "unidad", v)}
                   readOnly={!puedeEditar}
-                  list="unidades-despiece"
+                  sugerencias={UNIDADES_SUGERIDAS}
                   maxLength={30}
                   className={estiloCampo}
                 />
@@ -719,47 +761,46 @@ export default function DespieceEditor({
                   className={`${estiloCampo} tabular-nums`}
                 />
               </Campo>
-              <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-w-0 flex-col gap-1 sm:text-right">
                 <span className="text-xs font-medium text-slate-500">Para {numero(muebles)}</span>
-                <span className="py-2.5 text-base tabular-nums text-slate-900 sm:py-2 sm:text-sm">
+                <span className="py-2.5 text-base font-medium tabular-nums text-slate-900 sm:py-2 sm:text-sm">
                   {Number.isFinite(piezas) ? numero(totalLinea(piezas, muebles)) : "—"}
                   {f.unidad ? ` ${f.unidad}` : ""}
                 </span>
               </div>
-              {puedeEditar && (
-                <button
-                  type="button"
-                  onClick={() => quitar(f.clave)}
-                  disabled={filas.length <= 1 || asignada}
-                  aria-label={`Quitar la línea ${i + 1}`}
-                  title={asignada ? "Ya está asignada a un equipo: no se puede quitar" : "Quitar la línea"}
-                  className="flex h-11 w-11 items-center justify-center justify-self-end rounded-lg border border-slate-300 text-slate-600 transition-colors hover:bg-brand-50 disabled:opacity-40 sm:h-10 sm:w-10"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    className="h-4 w-4"
-                    aria-hidden="true"
-                  >
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
               {f.aviso && (
-                <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-700">
-                  <p>⚠ {f.aviso}</p>
+                // Un renglón discreto: el aviso a la izquierda y "Revisada" a la derecha. Al marcarla se apaga
+                // (de ámbar a gris), para que se vea qué falta por revisar.
+                <div
+                  className={`col-span-full flex items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-xs transition-colors ${
+                    revisadas.has(f.clave) ? "bg-slate-50 text-slate-500" : "bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  <p className="flex min-w-0 items-center gap-1.5">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3 2 20h20L12 3Z" />
+                      <path d="M12 10v4M12 17h.01" />
+                    </svg>
+                    <span className="min-w-0">{f.aviso}</span>
+                  </p>
                   {puedeEditar && (
-                    <label className="flex items-center gap-1.5 font-medium">
+                    <label className="flex shrink-0 items-center gap-1.5 font-medium pointer-coarse:min-h-11">
                       <input
                         type="checkbox"
                         checked={revisadas.has(f.clave)}
                         onChange={(e) => marcarRevisada(f.clave, e.target.checked)}
                         className="h-4 w-4"
                       />
-                      Ya la revisé
+                      Revisada
                     </label>
                   )}
                 </div>
@@ -779,19 +820,10 @@ export default function DespieceEditor({
                 </div>
               )}
             </div>
-            </div>
+              </div>
+            </Fragment>
           );
         })}
-        <datalist id="materiales-despiece">
-          {MATERIALES_SUGERIDOS.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        <datalist id="unidades-despiece">
-          {UNIDADES_SUGERIDAS.map((u) => (
-            <option key={u} value={u} />
-          ))}
-        </datalist>
       </div>
 
       {error && (

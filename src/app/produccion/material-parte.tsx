@@ -120,6 +120,25 @@ export function IconoMaterial({ tipo, className = "h-4 w-4" }: { tipo: TipoMater
   );
 }
 
+// El icono en un recuadro teñido, sin borde: el encabezado de un grupo de partes del mismo material.
+// Como la insignia, lleva el nombre del material para lectores de pantalla y al pasar el cursor.
+export function MuestraMaterial({ tipo }: { tipo: TipoMaterial }) {
+  const { etiqueta, colores } = COLORES_MATERIAL[tipo];
+  // La superficie sólida es blanca: un tinte gris la separa del fondo claro.
+  const [a, b = a] = tipo === "superficie_solida" ? ["#94a3b8"] : colores;
+  return (
+    <span
+      role="img"
+      aria-label={etiqueta}
+      title={etiqueta}
+      className="inline-grid h-7 w-7 shrink-0 place-items-center rounded-lg"
+      style={{ background: `linear-gradient(135deg, ${a}29 50%, ${b}29 50%)` }}
+    >
+      <IconoMaterial tipo={tipo} className="h-[18px] w-[18px]" />
+    </span>
+  );
+}
+
 // El icono en su muestra: un cuadro teñido del color del material, como las muestras de
 // acabados del taller. Lleva el nombre del material para lectores de pantalla y al pasar
 // el cursor.

@@ -34,6 +34,14 @@ Para que nada se corte a 375 px: filtros segmentados a todo lo ancho (2 × 2 o c
 Calidad › O.T.). Para revisar una pantalla: a 375 px, en cada control visible `document.elementFromPoint` en su
 centro y orillas debe devolver el control o algo dentro de él.
 
+Paneles flotantes (menú "Más", sugerencias de Material y Unidad en el despiece): van en un portal al `<body>` con
+`position: fixed`. Dentro de un ancestro con `backdrop-blur`, `transform` o `filter` (la barra sticky de acciones) el
+`fixed` se mide contra ese ancestro y el panel sale corrido; y se mide desde `document.documentElement.clientWidth`,
+no `innerWidth` (que incluye la barra de desplazamiento). No usar `<datalist>`: su lista la dibuja el navegador fuera
+de la página y sale descuadrada (`campo-sugerencias.tsx`). Las secciones de un área se presentan como índice (una
+hoja, una fila por sección, línea fina entre filas), sin barras de color arriba de la tarjeta: la barra solo se
+usa donde el color significa un estado (atención o alerta en el inicio).
+
 ## Instalar la app (PWA)
 
 La app se instala desde Chrome o Safari (manifest en `src/app/manifest.ts`, íconos en `public/icons`, sin service

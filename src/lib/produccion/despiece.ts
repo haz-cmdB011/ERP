@@ -295,7 +295,7 @@ export function sugerirDespiece(padre: PadreDespiece, hijos: HijoDespiece[]): Su
     const clave = `${sinAcentos(descripcion).toLowerCase()}|${sinAcentos(h.modelo ?? "").toLowerCase()}|${etiquetaUnidad(h.unidad) ?? ""}`;
     if (descripcion) {
       const anterior = primeroConDescripcion.get(clave);
-      if (anterior !== undefined) notas.push(`Se repite: es igual al componente ${anterior}.`);
+      if (anterior !== undefined) notas.push(`Igual al componente ${anterior}.`);
       else primeroConDescripcion.set(clave, Number(h.item_code));
     }
 
