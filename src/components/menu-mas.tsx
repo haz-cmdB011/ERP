@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePresencia } from "@/lib/ui/use-presencia";
 
 // Opciones del menú "Más": lo secundario de una pantalla o de una fila, para que a la vista
@@ -11,8 +12,10 @@ export type OpcionMenuMas =
   | { etiqueta: string; alHacer: () => void; peligro?: boolean; deshabilitada?: boolean };
 
 // El panel se posiciona con `fixed` para que no lo recorte una tabla con desplazamiento
-// (las últimas filas, si no, lo dejarían escondido). Se cierra al elegir, tocar fuera,
-// con Esc o al mover la pantalla.
+// (las últimas filas, si no, lo dejarían escondido). Va en un portal al <body>: dentro de un
+// ancestro con `backdrop-blur`, `transform` o `filter` (la barra sticky de acciones) el `fixed`
+// se mide contra ese ancestro y el panel salía corrido, lejos del botón. Se cierra al elegir,
+// tocar fuera, con Esc o al mover la pantalla.
 export default function MenuMas({
   opciones,
   etiqueta = "Más",
@@ -27,7 +30,7 @@ export default function MenuMas({
 }) {
   const [abierto, setAbierto] = useState(false);
   const { montado, saliendo } = usePresencia(abierto, 150);
-  const [posicion, setPosicion] = useState<{ top: number; right: number } | null>(null);
+  const [posicion, setPosicion] = useState<{ top: number; right?: number; left?: number } | null>(null);
   const botonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -67,7 +70,19 @@ export default function MenuMas({
       return;
     }
     const caja = botonRef.current?.getBoundingClientRect();
-    if (caja) setPosicion({ top: caja.bottom + 4, right: window.innerWidth - caja.right });
+    // clientWidth (sin la barra de desplazamiento): `left`/`right` de un `fixed` se miden desde ahí.
+    // Botón cerca del borde derecho: el panel se alinea por la derecha del botón. Si no (en celular,
+    // junto a "Agregar al carrito"), se alinea por la izquierda y crece hacia la derecha: alinearlo por
+    // la derecha lo dejaba cortado o pegado al borde izquierdo.
+    if (caja) {
+      const ancho = document.documentElement.clientWidth;
+      const top = caja.bottom + 4;
+      setPosicion(
+        caja.right >= 216
+          ? { top, right: ancho - caja.right }
+          : { top, left: Math.min(Math.max(8, caja.left), ancho - 200) }
+      );
+    }
     setAbierto(true);
   }
 
@@ -107,53 +122,63 @@ export default function MenuMas({
           <path d="m6 9 6 6 6-6" />
         </svg>
       </button>
-      {montado && posicion && (
-        <div
-          ref={panelRef}
-          role="menu"
-          data-saliendo={saliendo || undefined}
-          style={{ position: "fixed", top: posicion.top, right: posicion.right }}
-          className="anim-menu z-50 min-w-48 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {opciones.map((o) =>
-            "href" in o ? (
-              o.deshabilitada ? (
-                <span key={o.etiqueta} role="menuitem" aria-disabled="true" className={claseOpcion(o.peligro, true)}>
-                  {o.etiqueta}
-                </span>
+      {montado &&
+        posicion &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="menu"
+            data-saliendo={saliendo || undefined}
+            style={{
+              position: "fixed",
+              top: posicion.top,
+              right: posicion.right,
+              left: posicion.left,
+              // Alineado por la izquierda, que no llegue al borde derecho de la pantalla.
+              maxWidth: posicion.left === undefined ? undefined : `calc(100vw - ${posicion.left + 8}px)`,
+            }}
+            className="anim-menu z-50 min-w-48 max-w-[calc(100vw-1rem)] overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-lg"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {opciones.map((o) =>
+              "href" in o ? (
+                o.deshabilitada ? (
+                  <span key={o.etiqueta} role="menuitem" aria-disabled="true" className={claseOpcion(o.peligro, true)}>
+                    {o.etiqueta}
+                  </span>
+                ) : (
+                  <Link
+                    key={o.etiqueta}
+                    href={o.href}
+                    target={o.target}
+                    rel={o.target ? "noopener noreferrer" : undefined}
+                    role="menuitem"
+                    prefetch={false}
+                    onClick={() => setAbierto(false)}
+                    className={claseOpcion(o.peligro)}
+                  >
+                    {o.etiqueta}
+                  </Link>
+                )
               ) : (
-                <Link
+                <button
                   key={o.etiqueta}
-                  href={o.href}
-                  target={o.target}
-                  rel={o.target ? "noopener noreferrer" : undefined}
+                  type="button"
                   role="menuitem"
-                  prefetch={false}
-                  onClick={() => setAbierto(false)}
-                  className={claseOpcion(o.peligro)}
+                  disabled={o.deshabilitada}
+                  onClick={() => {
+                    setAbierto(false);
+                    o.alHacer();
+                  }}
+                  className={claseOpcion(o.peligro, o.deshabilitada)}
                 >
                   {o.etiqueta}
-                </Link>
+                </button>
               )
-            ) : (
-              <button
-                key={o.etiqueta}
-                type="button"
-                role="menuitem"
-                disabled={o.deshabilitada}
-                onClick={() => {
-                  setAbierto(false);
-                  o.alHacer();
-                }}
-                className={claseOpcion(o.peligro, o.deshabilitada)}
-              >
-                {o.etiqueta}
-              </button>
-            )
-          )}
-        </div>
-      )}
+            )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

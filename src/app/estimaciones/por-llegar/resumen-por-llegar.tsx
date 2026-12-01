@@ -9,14 +9,14 @@ function plural(n: number, uno: string, varios: string): string {
   return `${n.toLocaleString("es-MX")} ${n === 1 ? uno : varios}`;
 }
 
-// Cada área tiene su color (borde superior y velo) para distinguirlas de un vistazo.
-const TONO_AREA: Record<string, { tarjeta: string; etiqueta: string }> = {
-  acabados: { tarjeta: "border-t-brand-500", etiqueta: "text-brand-800" },
-  armado: { tarjeta: "border-t-brand-500", etiqueta: "text-brand-800" },
+// Cada área se reconoce por su icono (los mismos de "Nuevo recibo"), no por un color.
+const ICONO_AREA: Record<string, React.ReactNode> = {
+  acabados: <path d="M18 3l3 3-9 9-3-3zM9 12c-2.5 0-4 1.5-4 4 0 1.5-1 2.5-2 3 3 1 7 .5 8-3 .3-1-.5-2.5-2-4z" />,
+  armado: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />,
 };
 
-function TarjetaArea({ r }: { r: ResumenArea }) {
-  const tono = TONO_AREA[r.area] ?? { tarjeta: "border-t-brand-500", etiqueta: "text-slate-600" };
+// Una fila del bloque: icono a la izquierda y, a la derecha, el detalle del área.
+function FilaArea({ r }: { r: ResumenArea }) {
   const hay = r.renglones > 0;
   const calidad = r.enCalidad > 0 && (
     <span className="text-xs text-amber-700">
@@ -28,39 +28,55 @@ function TarjetaArea({ r }: { r: ResumenArea }) {
   return (
     <Link
       href={`/estimaciones/por-llegar#${r.area}`}
-      // En el estilo Mobiliarium: fondo tenue sin borde (está dentro de otra
-      // tarjeta) y primero el área, luego la cifra en grande y debajo el detalle.
-      className={`flex flex-col gap-1 rounded-xl border border-slate-200 border-t-4 bg-white p-4 transition duration-200 hover:-translate-y-0.5 hover:shadow-md mob:border-0 mob:bg-slate-100/70 mob:hover:bg-slate-100 mob:hover:shadow-none ${tono.tarjeta}`}
+      className="flex items-start gap-3 py-3 transition-colors hover:bg-slate-50"
     >
-      <span className={`text-sm font-semibold mob:order-[-2] mob:font-medium mob:text-slate-600 ${tono.etiqueta}`}>
-        Trabajo de {AREA_RECIBO_LABELS[r.area].toLowerCase()}
-      </span>
-      {hay ? (
-        <>
-          <span className="text-xs text-slate-500">Aprobado por Calidad, listo para cobrar</span>
-          <span className="text-2xl font-semibold tabular-nums tracking-tight text-slate-900 mob:order-[-1] mob:text-3xl">
-            {money(r.importe)}
-            {r.sinPrecio > 0 && <span className="ml-1 text-sm font-normal text-slate-500">+ sin precio</span>}
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="mt-0.5 h-6 w-6 shrink-0 text-brand-700"
+        aria-hidden="true"
+      >
+        {ICONO_AREA[r.area]}
+      </svg>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+          <span className="text-base font-medium text-slate-900 mob:font-serif mob:text-lg">
+            Trabajo de {AREA_RECIBO_LABELS[r.area].toLowerCase()}
           </span>
-          <span className="text-sm text-slate-700 mob:mt-2">
-            {plural(r.muebles, "mueble", "muebles")}
-            {r.componentes > 0 && ` y ${plural(r.componentes, "componente", "componentes")}`} ·{" "}
-            {r.recibosMinimos === 1 ? "falta al menos 1 recibo" : `faltan al menos ${r.recibosMinimos} recibos`}
-          </span>
-          <span className="truncate font-mono text-xs text-slate-500">O.T. {r.ots.join(", ")}</span>
-          {r.sinPrecio > 0 && (
-            <span className="text-xs text-amber-700">
-              {plural(r.sinPrecio, "modelo", "modelos")} sin precio de referencia: no se pudo estimar su importe
+          {hay && (
+            <span className="text-xl font-semibold tabular-nums tracking-tight text-slate-900">
+              {money(r.importe)}
+              {r.sinPrecio > 0 && <span className="ml-1 text-sm font-normal text-slate-500">+ sin precio</span>}
             </span>
           )}
-          {calidad}
-        </>
-      ) : (
-        <>
-          <span className="text-sm text-slate-500">Todavía no hay trabajo aprobado por cobrar</span>
-          {calidad}
-        </>
-      )}
+        </span>
+        {hay ? (
+          <>
+            <span className="text-xs text-slate-500">Aprobado por Calidad, listo para cobrar</span>
+            <span className="text-sm text-slate-700">
+              {plural(r.muebles, "mueble", "muebles")}
+              {r.componentes > 0 && ` y ${plural(r.componentes, "componente", "componentes")}`} ·{" "}
+              {r.recibosMinimos === 1 ? "falta al menos 1 recibo" : `faltan al menos ${r.recibosMinimos} recibos`}
+            </span>
+            <span className="truncate font-mono text-xs text-slate-500">O.T. {r.ots.join(", ")}</span>
+            {r.sinPrecio > 0 && (
+              <span className="text-xs text-amber-700">
+                {plural(r.sinPrecio, "modelo", "modelos")} sin precio de referencia: no se pudo estimar su importe
+              </span>
+            )}
+            {calidad}
+          </>
+        ) : (
+          <>
+            <span className="text-sm text-slate-500">Todavía no hay trabajo aprobado por cobrar</span>
+            {calidad}
+          </>
+        )}
+      </span>
     </Link>
   );
 }
@@ -73,7 +89,7 @@ export default async function ResumenPorLlegar() {
   return (
     <section
       aria-labelledby="por-llegar-titulo"
-      className="flex flex-col gap-4 rounded-xl border border-slate-200 border-t-4 border-t-brand-500 bg-white p-5 shadow-sm mob:p-6"
+      className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm mob:p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -92,9 +108,9 @@ export default async function ResumenPorLlegar() {
       {error ? (
         <p className="text-sm text-rose-700">No se pudo calcular: {error}</p>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex flex-col divide-y divide-slate-200 border-t border-slate-200">
           {resumen.map((r) => (
-            <TarjetaArea key={r.area} r={r} />
+            <FilaArea key={r.area} r={r} />
           ))}
         </div>
       )}

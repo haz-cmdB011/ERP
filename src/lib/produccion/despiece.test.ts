@@ -116,7 +116,7 @@ describe("sugerirDespiece", () => {
     ]);
     expect(s.lineas).toHaveLength(2);
     expect(s.avisosPorLinea[0]).toBeNull();
-    expect(s.avisosPorLinea[1]).toMatch(/Se repite: es igual al componente 13.08/);
+    expect(s.avisosPorLinea[1]).toMatch(/Igual al componente 13.08/);
   });
 
   it("deja la primera línea de una descripción con varias", () => {
