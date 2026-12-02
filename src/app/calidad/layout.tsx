@@ -56,6 +56,9 @@ export default async function CalidadLayout({
         <SubnavLink href="/calidad" icono="pedidos" tambien={["/calidad/pedidos", "/calidad/ot"]}>
           Pedidos
         </SubnavLink>
+        <SubnavLink href="/calidad/incidencias" icono="incidencias">
+          No conformidades
+        </SubnavLink>
         <SubnavLink href="/calidad/entregas" icono="por_revisar">
           Entregas
         </SubnavLink>
@@ -64,9 +67,6 @@ export default async function CalidadLayout({
         </SubnavLink>
         <SubnavLink href="/calidad/folios" icono="folios">
           Folios de calidad
-        </SubnavLink>
-        <SubnavLink href="/calidad/incidencias" icono="incidencias">
-          No conformidades
         </SubnavLink>
       </AreaNav>
       {children}
