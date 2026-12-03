@@ -4,6 +4,7 @@ import PerfilForm from "@/app/cuenta/perfil-form";
 import MfaForm from "@/app/cuenta/mfa-form";
 import NotificacionesForm from "@/app/cuenta/notificaciones-form";
 import PendientesCuenta from "./pendientes-cuenta";
+import JuegoEscondido from "./juego-escondido";
 
 // Pantalla "Mi perfil": foto, nombre, verificación en dos pasos y notificaciones. La contraseña ya no se cambia
 // aquí: se restablece desde el login con "¿Olvidaste tu contraseña?" (/auth/restablecer). La comparten el perfil
@@ -50,6 +51,7 @@ export default async function CuentaContenido() {
         <h2 className="text-base font-semibold text-slate-900">Notificaciones</h2>
         <NotificacionesForm />
       </section>
+      <JuegoEscondido />
     </main>
   );
 }
