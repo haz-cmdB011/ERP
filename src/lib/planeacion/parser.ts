@@ -243,6 +243,40 @@ export function textoDeCelda(cell: ExcelJS.Cell): string {
   return cellText(resolvedValue(cell)) ?? "";
 }
 
+/** Número de una celda como lo lee el parser, o null si no es numérica. */
+export function numeroDeCelda(cell: ExcelJS.Cell): number | null {
+  return cellNumber(resolvedValue(cell));
+}
+
+/** Error de Excel de la celda ("#REF!", "#N/A"...), propio o de su fórmula. */
+export function errorDeCelda(cell: ExcelJS.Cell): string | null {
+  const valor = resolvedValue(cell);
+  if (!valor || typeof valor !== "object" || valor instanceof Date) return null;
+  if ("error" in valor && typeof valor.error === "string") return valor.error;
+  if ("result" in valor) {
+    const r = valor.result as unknown;
+    if (r && typeof r === "object" && "error" in r && typeof r.error === "string") return r.error;
+  }
+  return null;
+}
+
+/** Texto de la celda como se vería en Excel: fechas dd/mm/aaaa, errores tal cual. */
+export function textoParaVista(cell: ExcelJS.Cell): string {
+  const error = errorDeCelda(cell);
+  if (error) return error;
+  let valor = resolvedValue(cell);
+  if (valor && typeof valor === "object" && !(valor instanceof Date) && "result" in valor) {
+    valor = valor.result as CellValue;
+  }
+  if (valor instanceof Date) {
+    const dia = String(valor.getUTCDate()).padStart(2, "0");
+    const mes = String(valor.getUTCMonth() + 1).padStart(2, "0");
+    return `${dia}/${mes}/${valor.getUTCFullYear()}`;
+  }
+  if (typeof valor === "number") return String(Math.round(valor * 100) / 100);
+  return cellText(valor) ?? "";
+}
+
 
 /** Una hoja del archivo con formato de PM y el resultado de leerla. */
 export interface HojaPM {
@@ -256,6 +290,8 @@ export interface HojaPM {
 }
 
 export interface ResultadoLibro {
+  // El libro ya leído, para armar la vista del archivo sin volver a leerlo.
+  workbook: ExcelJS.Workbook;
   // Hojas con formato de PM, en el orden del archivo. Si ninguna lo tiene,
   // trae solo la primera hoja con sus errores de formato.
   hojas: HojaPM[];
@@ -317,10 +353,11 @@ export async function parsePlaneacionLibro(
         },
       ],
       hojasIgnoradas: [],
+      workbook,
     };
   }
 
-  return { hojas, hojasIgnoradas };
+  return { hojas, hojasIgnoradas, workbook };
 }
 
 /** Lee solo la primera hoja del archivo. */
@@ -458,6 +495,7 @@ function parsearHoja(
   for (const eq of diagnostico.equivalentes) {
     avisosEncabezado.push({
       fila: headerRowNumber,
+      columna: eq.columna,
       mensaje: `La columna ${letraColumna(eq.columna)} se llama "${eq.texto.replace(/\s+/g, " ")}"; se leyó como ${eq.nombre}. Si no es lo mismo, corrígelo en el Excel.`,
     });
   }
@@ -474,6 +512,7 @@ function parsearHoja(
       : "";
     errores.push({
       fila: headerRowNumber,
+      ...(falta.sugerida ? { columna: falta.sugerida.columna } : {}),
       mensaje: `Falta la columna "${falta.nombre}".${pista} Debe llamarse exactamente "${falta.nombre}".`,
     });
   }
@@ -538,6 +577,7 @@ function parsearHoja(
     if (!descripcion) {
       avisos.push({
         fila: r,
+        columna: col("DESCRIPCION"),
         mensaje: `${etiquetaItem}: sin DESCRIPCION; se guardó sin descripción.`,
       });
     }
@@ -548,6 +588,7 @@ function parsearHoja(
       cantidadFinal = cantidadXMueble ?? 0;
       avisos.push({
         fila: r,
+        columna: col("CANTIDAD TOTAL"),
         mensaje: `${etiquetaItem}: CANTIDAD TOTAL vacía o no numérica; se guardó ${cantidadFinal}${
           cantidadXMueble !== null ? " (la CANTIDAD X MUEBLE)" : ""
         }. Revísala.`,
@@ -618,6 +659,7 @@ function parsearHoja(
     if (filas.length < 2) continue;
     avisos.push({
       fila: filas[1],
+      columna: columnMap["ITEM"],
       mensaje: `El ítem ${codigo} aparece como mueble en ${filas.length} renglones (filas ${filas.join(", ")}); sus componentes se ligarán a uno solo. Revisa si alguno es un componente con el número mal capturado.`,
     });
   }
@@ -636,5 +678,6 @@ function parsearHoja(
     items,
     filasTotales,
     avisos,
+    columnas: columnMap,
   };
 }

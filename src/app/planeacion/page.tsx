@@ -37,6 +37,7 @@ import {
 } from "@/lib/planeacion/avance-planeacion";
 import { buscarMuebles } from "@/lib/produccion/buscar-muebles";
 import ResultadosMuebles from "@/app/produccion/resultados-muebles";
+import { pedidosConAvisos } from "@/lib/planeacion/revision-cargas";
 
 interface PedidoRow extends PedidoConOt {
   estado: string;
@@ -90,11 +91,14 @@ export default async function PlaneacionListPage({
   const filtroGuardado = leerFiltroGuardado(cookieStore.get(COOKIE_FILTRO_PEDIDOS)?.value);
   const filtroActual: FiltroGuardado = { anio: anioParam };
 
-  // El avance de cada PM es un resumen: si falla la consulta, la lista sigue sin la columna llena.
-  const avance =
-    pedidos && pedidos.length > 0
-      ? await avancePlaneacionPorPedido(supabase).catch(() => new Map<string, AvancePlan>())
-      : new Map<string, AvancePlan>();
+  // El avance de cada PM y los PM cargados con avisos son resúmenes: si una consulta falla, la lista sigue sin ese dato.
+  const hayPedidos = !!pedidos && pedidos.length > 0;
+  const [avance, conAvisos] = await Promise.all([
+    hayPedidos
+      ? avancePlaneacionPorPedido(supabase).catch(() => new Map<string, AvancePlan>())
+      : new Map<string, AvancePlan>(),
+    hayPedidos ? pedidosConAvisos(supabase).catch(() => new Set<string>()) : new Set<string>(),
+  ]);
 
   const filtradas = filtrarOrdenesTrabajo(pedidos ?? [], {
     anio: anioFiltro,
@@ -254,6 +258,8 @@ export default async function PlaneacionListPage({
                     cliente: null,
                     pedidos: fila.pedidos.length,
                     avance: <AvanceOt avance={sumarAvancePlan(avance, fila.pedidos.map((p) => p.id))} />,
+                    // Algún PM de la O.T. se cargó con avisos del Excel: se revisan (y corrigen) en su pestaña Excel.
+                    etiqueta: fila.pedidos.some((p) => conAvisos.has(p.id)) ? <MarcaRevisar /> : undefined,
                     // Los PM sueltos (sin O.T.) se envían a la papelera desde la lista; los de una O.T., desde su página.
                     accion:
                       esAdmin && !fila.ot ? (
@@ -281,5 +287,16 @@ export default async function PlaneacionListPage({
       )}
 
     </main>
+  );
+}
+
+function MarcaRevisar() {
+  return (
+    <span
+      title="Se cargó con avisos del Excel: ábrelo y revísalos en la pestaña Excel."
+      className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 font-sans text-xs font-medium text-amber-900"
+    >
+      Revisar
+    </span>
   );
 }

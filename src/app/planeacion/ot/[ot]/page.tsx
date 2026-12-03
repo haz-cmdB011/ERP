@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPerfilActual, puedeAdministrarPlaneacion } from "@/lib/auth/get-perfil";
 import Migas from "@/components/migas";
 import TablaPedidos, { type PedidoLista } from "../../tabla-pedidos";
+import { pedidosConAvisos } from "@/lib/planeacion/revision-cargas";
 
 // Página de una O.T.: la lista de sus PM.
 export async function generateMetadata({
@@ -43,6 +44,11 @@ export default async function OrdenTrabajoPage({ params }: { params: Promise<{ o
     a.numero_pedido.localeCompare(b.numero_pedido, "es", { numeric: true })
   );
   const primero = pms[0];
+  // Los PM que se cargaron con avisos del Excel llevan "Revisar" (es un resumen: si falla, no se marca ninguno).
+  const conAvisos = await pedidosConAvisos(
+    supabase,
+    pms.map((p) => p.id)
+  ).catch(() => new Set<string>());
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-6 p-4 sm:p-6">
@@ -65,7 +71,7 @@ export default async function OrdenTrabajoPage({ params }: { params: Promise<{ o
       )}
 
       {pms.length > 0 && (
-        <TablaPedidos pedidos={pms} esAdmin={esAdmin} />
+        <TablaPedidos pedidos={pms} esAdmin={esAdmin} conAvisos={conAvisos} />
       )}
     </main>
   );

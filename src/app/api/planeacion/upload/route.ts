@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parsePlaneacionLibro } from "@/lib/planeacion/parser";
-import { construirVistaPrevia } from "@/lib/planeacion/vista-previa";
+import { construirVistaArchivo, type VistaArchivo } from "@/lib/planeacion/vista-excel";
 import type { FilaError, PlaneacionItemParsed } from "@/lib/planeacion/types";
 import {
   comprimirImagenGrande,
@@ -17,6 +17,8 @@ import { claveDeHoja, hojasParaCargar } from "@/lib/planeacion/hojas-carga";
 import { pmsDeLasHojas } from "@/lib/planeacion/numero-pm";
 import { validarItemsParaRecibos } from "@/lib/planeacion/validar-para-recibos";
 import { analizarImpactoCarga, versionSinCambios, type HojaParaImpacto } from "@/lib/planeacion/impacto-db";
+import { aplicarEdiciones, ErrorEdicion, leerEdiciones } from "@/lib/planeacion/editar-excel";
+import { imagenesDeVersionActiva } from "@/lib/planeacion/imagenes-version-activa";
 
 export const runtime = "nodejs";
 // Un Excel grande (muchas imágenes que se comprimen y suben por tandas) tarda.
@@ -230,7 +232,27 @@ export async function POST(request: Request) {
   const body = esJson ? await request.json().catch(() => null) : null;
   const rutaEnCuerpo = typeof body?.storagePath === "string" ? body.storagePath : "";
   const nombreEnCuerpo = typeof body?.nombreArchivo === "string" ? body.nombreArchivo : "";
-  if (esJson) {
+  // Volver a cargar un archivo ya subido (su copia archivada en cargas_archivo), con las celdas que la
+  // persona corrigió en el visor. Es lo que usa "Corregir" en un pedido o en un archivo rechazado.
+  const desdeCarga = typeof body?.desdeCarga === "string" ? body.desdeCarga : "";
+  // Celdas corregidas en el visor: se aplican al Excel antes de leerlo (ver editar-excel.ts).
+  const edicionesLeidas = leerEdiciones(body?.ediciones);
+  if ("error" in edicionesLeidas) {
+    return NextResponse.json({ error: edicionesLeidas.error }, { status: 400 });
+  }
+  const ediciones = edicionesLeidas;
+  // Solo estas hojas (las del PM que se corrige desde su página): las demás del archivo no se tocan.
+  const soloHojas: string[] | null =
+    desdeCarga && Array.isArray(body?.soloHojas) && body.soloHojas.every((h: unknown) => typeof h === "string")
+      ? (body.soloHojas as string[]).slice(0, 50)
+      : null;
+  if (desdeCarga) {
+    if (!/^[0-9a-f-]{36}$/i.test(desdeCarga)) {
+      return NextResponse.json({ error: "Archivo no válido." }, { status: 400 });
+    }
+    confirmarImpacto = body.confirmarImpacto === true;
+    if (typeof body.incluirOcultas === "boolean") incluirOcultas = body.incluirOcultas;
+  } else if (esJson) {
     // Solo archivos que el propio usuario subió a su carpeta de entrantes.
     if (!rutaEnCuerpo.startsWith(`${user.id}/entrantes/`) || rutaEnCuerpo.includes("..") || !nombreEnCuerpo) {
       return NextResponse.json({ error: "Archivo no válido." }, { status: 400 });
@@ -250,7 +272,8 @@ export async function POST(request: Request) {
   // archivos, no envíos: volver a mandar un archivo con lo que la persona
   // decidió (hojas ocultas, trabajo en marcha) va a otro contador, más holgado,
   // para que un archivo con preguntas no gaste el tope de varios.
-  const esConfirmacion = confirmarImpacto || incluirOcultas !== null;
+  // Volver a cargar con correcciones también va al contador holgado: es el mismo archivo.
+  const esConfirmacion = confirmarImpacto || incluirOcultas !== null || ediciones.length > 0 || !!desdeCarga;
   const tope = esConfirmacion
     ? { clave: `upload-confirmar:${user.id}`, maximo: 80, ventanaSegundos: 600 }
     : { clave: `upload:${user.id}`, maximo: 40, ventanaSegundos: 600 };
@@ -266,7 +289,29 @@ export async function POST(request: Request) {
     );
   }
 
-  if (esJson) {
+  if (desdeCarga) {
+    // La copia archivada de una carga de Planeación (RLS: la lee el personal).
+    const { data: origen } = await supabase
+      .from("cargas_archivo")
+      .select("nombre_archivo, storage_path, area")
+      .eq("id", desdeCarga)
+      .maybeSingle<{ nombre_archivo: string; storage_path: string | null; area: string }>();
+    if (!origen || origen.area !== "planeacion" || !origen.storage_path) {
+      return NextResponse.json({ error: "No se encontró el archivo de esa carga." }, { status: 404 });
+    }
+    const { data: descargado, error: descargaError } = await supabase.storage
+      .from("cargas-excel")
+      .download(origen.storage_path);
+    if (descargaError || !descargado) {
+      return NextResponse.json(
+        { error: `No se pudo leer el archivo guardado: ${descargaError?.message ?? "no encontrado"}` },
+        { status: 400 }
+      );
+    }
+    nombreArchivo = origen.nombre_archivo;
+    buffer = Buffer.from(await descargado.arrayBuffer());
+    tamanoBytes = buffer.length;
+  } else if (esJson) {
     nombreArchivo = nombreEnCuerpo;
     const { data: descargado, error: descargaError } = await supabase.storage
       .from("cargas-excel")
@@ -325,6 +370,28 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: contenido.motivo }, { status: 400 });
   }
 
+  // Las celdas corregidas en el visor se escriben en el Excel; desde aquí todo sigue como con un
+  // archivo recién subido (se valida, se archiva esta copia corregida y se carga).
+  if (ediciones.length > 0) {
+    try {
+      buffer = await aplicarEdiciones(buffer, ediciones);
+    } catch (err) {
+      await limpiarEntrante();
+      const mensaje = err instanceof ErrorEdicion ? err.message : "No se pudieron aplicar las correcciones al archivo.";
+      if (!(err instanceof ErrorEdicion)) console.error("No se pudieron aplicar las correcciones.", err);
+      return NextResponse.json({ error: mensaje }, { status: 400 });
+    }
+    const corregido = validarContenidoExcel(buffer);
+    if (!corregido.ok) {
+      await limpiarEntrante();
+      return NextResponse.json({ error: corregido.motivo }, { status: 400 });
+    }
+  }
+
+  // A dónde vuelve la pantalla para mandar lo que la persona decida (hojas ocultas, trabajo en
+  // marcha): el Excel en "entrantes/" o la carga de la que se toma.
+  const reenvio = rutaEntrante ? { storagePath: rutaEntrante } : desdeCarga ? { desdeCarga } : null;
+
   // 1. Parseo y validación de estructura ANTES de tocar la base de datos.
   //    Usa el buffer ORIGINAL (con imágenes): de ahí es de donde el parser
   //    extrae la imagen de cada fila. Se leen todas las hojas: un mismo
@@ -335,22 +402,38 @@ export async function POST(request: Request) {
   // de apoyo, así que se pregunta si se suben (409, el Excel se queda en
   // "entrantes/"). Sin el archivo en Storage (carga directa) no se puede
   // preguntar y se suben solo las visibles.
+  // Al corregir un PM desde su página se cargan solo sus hojas (`soloHojas`): no se pregunta.
   const ocultas = libro.hojas.filter((h) => h.oculta).map((h) => h.nombreHoja);
-  if (ocultas.length > 0 && incluirOcultas === null && rutaEntrante) {
-    return NextResponse.json(
-      { requiereConfirmacion: true, hojasOcultas: ocultas, storagePath: rutaEntrante },
-      { status: 409 }
-    );
+  if (ocultas.length > 0 && incluirOcultas === null && reenvio && !soloHojas) {
+    return NextResponse.json({ requiereConfirmacion: true, hojasOcultas: ocultas, ...reenvio }, { status: 409 });
   }
-  const { cargar: hojasCargar, omitidas: ocultasOmitidas } = hojasParaCargar(
-    libro.hojas,
-    incluirOcultas === true
-  );
+  const { cargar: hojasCargar, omitidas: ocultasOmitidas } = soloHojas
+    ? { cargar: hojasParaCargar(libro.hojas, true).cargar.filter((h) => soloHojas.includes(h.nombreHoja)), omitidas: [] }
+    : hojasParaCargar(libro.hojas, incluirOcultas === true);
+  // La primera hoja del archivo (la que toma el número de PM del nombre del archivo), aunque se
+  // carguen solo algunas.
+  const primeraHoja = hojasParaCargar(libro.hojas, incluirOcultas === true || !!soloHojas).cargar[0];
+
+  // El archivo como se vería en Excel, con las celdas con error o aviso
+  // marcadas: va en toda respuesta final, haya cargado o no. Si falla, la carga
+  // sigue igual, solo sin la vista.
+  const vistaArchivo = (): VistaArchivo | null => {
+    try {
+      return construirVistaArchivo(libro.workbook, hojasCargar.length > 0 ? hojasCargar : libro.hojas);
+    } catch (err) {
+      console.error("No se pudo armar la vista del archivo.", err);
+      return null;
+    }
+  };
+
   if (hojasCargar.length === 0) {
     await limpiarEntrante();
     return NextResponse.json(
       {
-        error: `El archivo solo trae hojas ocultas con formato de PM (${ocultas.map((h) => `“${h}”`).join(", ")}); elige subirlas para cargarlo.`,
+        error: soloHojas
+          ? `El archivo ya no tiene la hoja de este PM (${soloHojas.map((h) => `“${h}”`).join(", ")}).`
+          : `El archivo solo trae hojas ocultas con formato de PM (${ocultas.map((h) => `“${h}”`).join(", ")}); elige subirlas para cargarlo.`,
+        vistaArchivo: vistaArchivo(),
       },
       { status: 422 }
     );
@@ -375,7 +458,7 @@ export async function POST(request: Request) {
       numeroPedido: metadata.numero_pedido,
       opciones: {
         // El nombre del archivo solo aplica a la primera hoja (ver parser).
-        nombreArchivo: hoja === hojasCargar[0] ? nombreArchivo : undefined,
+        nombreArchivo: hoja === primeraHoja ? nombreArchivo : undefined,
         fechaPedido: metadata.fecha_pedido,
         // Distingue a los PM sin número por el nombre del archivo.
         proyecto: metadata.proyecto_nombre,
@@ -437,7 +520,7 @@ export async function POST(request: Request) {
   //     avisa y se espera la confirmación (409). El Excel se queda en
   //     "entrantes/" para no tener que subirlo otra vez. Solo con el archivo ya
   //     en Storage (la carga de siempre) y si el análisis falla, se carga igual.
-  if (erroresValidacion.length === 0 && !confirmarImpacto && rutaEntrante) {
+  if (erroresValidacion.length === 0 && !confirmarImpacto && reenvio) {
     try {
       const hojasPm: HojaParaImpacto[] = [];
       for (const hoja of hojasCargar) {
@@ -452,7 +535,7 @@ export async function POST(request: Request) {
       const impactos = await analizarImpactoCarga(supabase, hojasPm);
       if (impactos.length > 0) {
         return NextResponse.json(
-          { requiereConfirmacion: true, impactos, storagePath: rutaEntrante },
+          { requiereConfirmacion: true, impactos, ...reenvio },
           { status: 409 }
         );
       }
@@ -511,18 +594,12 @@ export async function POST(request: Request) {
   }
 
   if (!valido) {
-    // Vista previa de lo que está mal, para que quien carga lo corrija. Si
-    // falla, el rechazo sigue llegando con sus errores.
-    const vistaPrevia = await construirVistaPrevia(buffer).catch((err) => {
-      console.error("No se pudo armar la vista previa del formato.", err);
-      return null;
-    });
     return NextResponse.json(
       {
         error: "El archivo no cumple el formato esperado.",
         detalles: erroresValidacion,
         cargaId: carga.id,
-        vistaPrevia,
+        vistaArchivo: vistaArchivo(),
       },
       { status: 422 }
     );
@@ -562,6 +639,18 @@ export async function POST(request: Request) {
     let itemsParaIngesta: ItemParaIngesta[];
     try {
       itemsParaIngesta = await subirImagenesDeItems(supabase, items, imagenesResueltas);
+      // La copia archivada no trae imágenes: cada mueble conserva las de su fila en la versión activa.
+      if (desdeCarga) {
+        const previas = await imagenesDeVersionActiva(supabase, archivoDeHoja(hoja)).catch((err) => {
+          console.error("No se pudieron leer las imágenes de la versión activa; se carga sin ellas.", err);
+          return new Map<number, string[]>();
+        });
+        itemsParaIngesta = itemsParaIngesta.map((item) =>
+          item.imagen_paths.length === 0 && previas.has(item.fila_excel_origen)
+            ? { ...item, imagen_paths: previas.get(item.fila_excel_origen)! }
+            : item
+        );
+      }
     } catch (err) {
       errorCarga = conHoja(hoja.nombreHoja, err instanceof Error ? err.message : "error desconocido");
       break;
@@ -620,7 +709,7 @@ export async function POST(request: Request) {
     // Datos que luego causan descuadres en el generador de recibos (cantidades
     // negativas, en cero o con decimales, muebles sin modelo, componentes sin
     // padre; ver validar-para-recibos.ts). No bloquean la carga.
-    for (const aviso of validarItemsParaRecibos(items)) {
+    for (const aviso of validarItemsParaRecibos(items, { columnas: hoja.resultado.columnas })) {
       avisos.push({ ...aviso, mensaje: conHoja(hoja.nombreHoja, aviso.mensaje) });
     }
     const anterior = resultado.proyecto_anterior;
@@ -656,7 +745,14 @@ export async function POST(request: Request) {
 
   if (errorCarga) {
     return NextResponse.json(
-      { error: errorCarga, cargaId: carga.id, pedidos, hojasIgnoradas: libro.hojasIgnoradas, ocultasOmitidas },
+      {
+        error: errorCarga,
+        cargaId: carga.id,
+        pedidos,
+        hojasIgnoradas: libro.hojasIgnoradas,
+        ocultasOmitidas,
+        vistaArchivo: vistaArchivo(),
+      },
       { status: 500 }
     );
   }
@@ -670,6 +766,7 @@ export async function POST(request: Request) {
     // Hojas ocultas con formato de PM que se decidió no subir.
     ocultasOmitidas,
     pedidos,
+    vistaArchivo: vistaArchivo(),
     // Campos del primer PM, como cuando el archivo traía uno solo.
     ...primero,
   });

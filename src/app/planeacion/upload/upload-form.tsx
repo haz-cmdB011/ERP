@@ -1,94 +1,32 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
-import { describirCambios, type ImpactoPm } from "@/lib/planeacion/impacto-version";
-import type { VistaPrevia } from "@/lib/planeacion/vista-previa";
-import VistaPreviaFormato from "./vista-previa-formato";
+import type { ImpactoPm } from "@/lib/planeacion/impacto-version";
+import type { EdicionCelda } from "@/lib/planeacion/vista-excel-tipos";
+import {
+  ConfirmarImpacto,
+  ConfirmarOcultas,
+  conTiempoLimite,
+  descartarEntrante,
+  esError,
+  esOmitido,
+  ESPERA_CORTA_MS,
+  juntarEdiciones,
+  MENSAJE_SIN_RED,
+  pideConfirmacion,
+  procesarEnServidor,
+  ResultadoCarga,
+  type Decision,
+  type OpcionesCarga,
+  type RequiereConfirmacion,
+  type UploadOmitido,
+  type UploadResult,
+} from "../resultado-carga";
 
 // Mismo límite que la ruta /api/planeacion/upload.
 const MAX_FILE_BYTES = 40 * 1024 * 1024;
-
-interface FilaError {
-  fila: number;
-  mensaje: string;
-}
-
-// Un PM cargado: cada hoja del Excel con formato de PM es uno.
-interface PedidoCargado {
-  hoja: string;
-  numero_pedido: string;
-  pedido_id: string;
-  numero_version: number;
-  items_mo: number;
-  items_fu: number;
-  // Ya estaba cargado con los mismos ítems: no se creó versión nueva.
-  sin_cambios?: boolean;
-}
-
-interface UploadOk {
-  ok: true;
-  cargaId: string;
-  pedidos: PedidoCargado[];
-  // Hojas del archivo sin formato de PM (notas, cálculos): no se cargan.
-  hojasIgnoradas?: string[];
-  // Hojas ocultas con formato de PM que se decidió no subir.
-  ocultasOmitidas?: string[];
-  // Datos incompletos o dudosos que se guardaron igual (ver parser), y cambios
-  // de proyecto o cliente de un PM que ya existía.
-  avisos?: FilaError[];
-}
-
-interface UploadError {
-  error: string;
-  detalles?: FilaError[];
-  // Cómo se leyó el archivo cuando no cumple el formato (ver vista-previa.ts).
-  vistaPrevia?: VistaPrevia | null;
-  cargaId?: string;
-  // El servidor topó el límite de cargas (429): segundos para reintentar. El
-  // archivo no tiene nada malo; vuelve a quedar en espera.
-  esperarSegundos?: number;
-}
-
-type UploadResult = UploadOk | UploadError;
-
-// El servidor espera una decisión antes de cargar: el archivo trae hojas
-// ocultas con formato de PM (`hojasOcultas`: ¿se suben?) o un PM con trabajo
-// en marcha (`impactos`: liberado, asignado, evaluado). El Excel sigue en
-// Storage en `storagePath`.
-interface RequiereConfirmacion {
-  requiereConfirmacion: true;
-  impactos?: ImpactoPm[];
-  hojasOcultas?: string[];
-  storagePath: string;
-}
-
-// Lo que ya decidió la persona sobre el archivo, para el siguiente envío.
-interface OpcionesCarga {
-  confirmarImpacto?: boolean;
-  incluirOcultas?: boolean;
-}
-
-type Decision = "cargar" | "omitir" | "incluirOcultas" | "soloVisibles";
-
-// La persona decidió no cargar el archivo tras ver el aviso.
-interface UploadOmitido {
-  omitido: true;
-}
-
-function esError(r: UploadResult | UploadOmitido): r is UploadError {
-  return "error" in r;
-}
-
-function esOmitido(r: UploadResult | UploadOmitido): r is UploadOmitido {
-  return "omitido" in r;
-}
-
-function pideConfirmacion(r: UploadResult | RequiereConfirmacion): r is RequiereConfirmacion {
-  return "requiereConfirmacion" in r;
-}
 
 interface Carga {
   id: string;
@@ -101,6 +39,11 @@ interface Carga {
   progreso: number;
   fase?: "subiendo" | "procesando";
   resultado?: UploadResult | UploadOmitido;
+  // Celdas corregidas en el visor: se aplican al archivo original (que conserva sus imágenes) cada vez
+  // que se vuelve a cargar.
+  ediciones?: EdicionCelda[];
+  // Lo que ya se decidió sobre las hojas ocultas: al volver a cargarlo corregido no se pregunta otra vez.
+  incluirOcultas?: boolean;
 }
 
 function esExcel(nombre: string): boolean {
@@ -114,88 +57,9 @@ function formatoTamano(bytes: number): string {
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-// Tiempos límite de red: con el Wi-Fi caído una petición puede quedarse
-// esperando para siempre y la pantalla, en "Procesando...", sin dejar subir
-// nada más. El servidor tiene hasta 300 s para procesar (maxDuration de la
-// ruta); se le da un margen.
-const ESPERA_PROCESAR_MS = 330_000;
-const ESPERA_CORTA_MS = 20_000;
 // La subida del archivo no tiene un tiempo total (40 MB con mala señal tardan),
 // pero si deja de avanzar este tiempo se da por caída.
 const ESPERA_SIN_AVANCE_MS = 60_000;
-
-const MENSAJE_SIN_RED = "Se perdió la conexión al subir el archivo. Revisa la red e intenta de nuevo.";
-
-// Como `promesa`, pero si tarda más de `ms` se rinde con un error.
-function conTiempoLimite<T>(promesa: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolver, rechazar) => {
-    const t = setTimeout(() => rechazar(new Error("tiempo agotado")), ms);
-    promesa.then(
-      (v) => {
-        clearTimeout(t);
-        resolver(v);
-      },
-      (e) => {
-        clearTimeout(t);
-        rechazar(e);
-      }
-    );
-  });
-}
-
-// Manda al servidor procesar un Excel que ya está en Storage, con lo que la
-// persona ya decidió (hojas ocultas, trabajo en marcha). Nunca lanza: los
-// errores vuelven como UploadError.
-async function procesarEnServidor(
-  storagePath: string,
-  nombreArchivo: string,
-  opciones: OpcionesCarga = {}
-): Promise<UploadResult | RequiereConfirmacion> {
-  try {
-    const res = await fetch("/api/planeacion/upload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ storagePath, nombreArchivo, ...opciones }),
-      signal: AbortSignal.timeout(ESPERA_PROCESAR_MS),
-    });
-    const data: UploadResult | RequiereConfirmacion | null = await res.json().catch(() => null);
-    if (res.status === 409 && data && pideConfirmacion(data)) return data;
-    if (res.status === 429) {
-      return {
-        error: data && "error" in data ? data.error : "Has cargado muchos archivos en poco tiempo.",
-        esperarSegundos: Number(res.headers.get("Retry-After")) || 60,
-      };
-    }
-    return (
-      data ?? {
-        error:
-          res.status === 504
-            ? "El archivo tardó demasiado en procesarse. Intenta de nuevo."
-            : `El servidor respondió con un error (${res.status}).`,
-      }
-    );
-  } catch (e) {
-    // Si se agotó la espera el servidor pudo terminar igual: al reintentar, un
-    // archivo ya cargado sale "sin cambios" en vez de duplicarse.
-    return e instanceof DOMException && e.name === "TimeoutError"
-      ? { error: "El servidor no respondió a tiempo. Intenta de nuevo: si ya se había cargado, saldrá sin cambios." }
-      : { error: MENSAJE_SIN_RED };
-  }
-}
-
-// Quita de Storage un archivo que esperaba confirmación y no se va a cargar.
-async function descartarEntrante(storagePath: string, nombreArchivo: string): Promise<void> {
-  try {
-    await fetch("/api/planeacion/upload", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ storagePath, nombreArchivo, descartar: true }),
-      signal: AbortSignal.timeout(ESPERA_CORTA_MS),
-    });
-  } catch {
-    // Si falla, a lo más queda un archivo suelto en "entrantes/".
-  }
-}
 
 // La barra reparte el avance: subir el archivo ocupa hasta el 90 % y el resto
 // es el procesamiento en el servidor, que no reporta avance (sube despacio
@@ -251,7 +115,8 @@ function subirConAvance(url: string, file: File, onProgreso: AlProgresar): Promi
 // UploadError para mostrarse junto a su archivo.
 async function subirArchivo(
   file: File,
-  onProgreso: AlProgresar
+  onProgreso: AlProgresar,
+  opciones: OpcionesCarga
 ): Promise<UploadResult | RequiereConfirmacion> {
   if (!esExcel(file.name)) {
     return { error: "Solo se aceptan archivos de Excel .xlsx o .xlsm." };
@@ -290,7 +155,7 @@ async function subirArchivo(
 
     // 2. El servidor lo toma de Storage y lo procesa (o pide confirmar antes).
     onProgreso(PORCENTAJE_SUBIDA, "procesando");
-    return await procesarEnServidor(storagePath, file.name);
+    return await procesarEnServidor({ storagePath, nombreArchivo: file.name }, opciones);
   } catch {
     return { error: MENSAJE_SIN_RED };
   }
@@ -360,8 +225,19 @@ export default function UploadForm() {
     resolver?.(decision);
   }
 
-  async function subirPendientes() {
-    const pendientes = cargas.filter((c) => c.estado === "pendiente");
+  function subirPendientes() {
+    return procesar(cargas.filter((c) => c.estado === "pendiente"));
+  }
+
+  // Vuelve a cargar un archivo con las celdas corregidas en su visor (más las de antes): se sube otra
+  // vez el original, que conserva sus imágenes, y el servidor aplica las correcciones.
+  function corregir(carga: Carga, nuevas: EdicionCelda[]) {
+    const ediciones = juntarEdiciones(carga.ediciones ?? [], nuevas);
+    actualizar(carga.id, { ediciones });
+    return procesar([{ ...carga, ediciones }]);
+  }
+
+  async function procesar(pendientes: Carga[]) {
     if (pendientes.length === 0) return;
     setEnviando(true);
     // Uno por uno: cada archivo ya sube muchas imágenes en paralelo, y dos
@@ -387,13 +263,15 @@ export default function UploadForm() {
       }, 700);
       let resultado: UploadResult | UploadOmitido;
       try {
-        let respuesta = await subirArchivo(carga.file, (progreso, fase) =>
-          actualizar(carga.id, { progreso, fase })
-        );
         // El servidor puede pedir dos decisiones, una tras otra: si se suben
         // las hojas ocultas y, luego, si se carga sobre un PM con trabajo en
-        // marcha. Cada envío lleva todo lo ya decidido.
-        const opciones: OpcionesCarga = {};
+        // marcha. Cada envío lleva todo lo ya decidido (y las celdas corregidas).
+        const opciones: OpcionesCarga = { ediciones: carga.ediciones, incluirOcultas: carga.incluirOcultas };
+        let respuesta = await subirArchivo(
+          carga.file,
+          (progreso, fase) => actualizar(carga.id, { progreso, fase }),
+          opciones
+        );
         let decidido: UploadResult | UploadOmitido | null = null;
         while (pideConfirmacion(respuesta)) {
           const pedido = respuesta;
@@ -411,15 +289,19 @@ export default function UploadForm() {
           );
           const decision = await esperarDecision(carga.id);
           if (decision === "omitir") {
-            await descartarEntrante(pedido.storagePath, carga.file.name);
+            if (pedido.storagePath) await descartarEntrante(pedido.storagePath, carga.file.name);
             decidido = { omitido: true };
             break;
           }
           if (preguntaOcultas) opciones.incluirOcultas = decision === "incluirOcultas";
           else opciones.confirmarImpacto = true;
-          respuesta = await procesarEnServidor(pedido.storagePath, carga.file.name, opciones);
+          respuesta = await procesarEnServidor(
+            { storagePath: pedido.storagePath ?? "", nombreArchivo: carga.file.name },
+            opciones
+          );
         }
         resultado = decidido ?? (respuesta as UploadResult);
+        if (opciones.incluirOcultas !== undefined) actualizar(carga.id, { incluirOcultas: opciones.incluirOcultas });
       } finally {
         clearInterval(avance);
       }
@@ -636,7 +518,19 @@ export default function UploadForm() {
                   </div>
                 </div>
               )}
-              {c.resultado && <ResultadoCarga resultado={c.resultado} />}
+              {c.resultado && (
+                <ResultadoCarga
+                  resultado={c.resultado}
+                  correccion={{
+                    accion: esError(c.resultado) ? "Volver a cargar con las correcciones" : "Cargar como versión nueva",
+                    ocupado: enviando || c.estado !== "terminado",
+                    nota: esError(c.resultado)
+                      ? "Las correcciones se aplican a una copia del archivo que elegiste (el de tu computadora no cambia) y se vuelve a revisar."
+                      : "El PM se vuelve a cargar con las correcciones como una versión nueva. El archivo de tu computadora no cambia: corrígelo también ahí si lo vas a volver a usar.",
+                    onAplicar: (ediciones) => corregir(c, ediciones),
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -667,274 +561,4 @@ function EstadoCarga({ carga }: { carga: Carga }) {
     <span className={`${base} bg-red-50 text-red-700`}>Error</span>
   );
 }
-
-function plural(n: number, uno: string, varios: string): string {
-  return `${n} ${n === 1 ? uno : varios}`;
-}
-
-// Aviso cuando el Excel trae hojas ocultas con formato de PM: suelen ser de
-// apoyo (incidencias, fechas), así que se pregunta si se suben como PM aparte.
-function ConfirmarOcultas({
-  hojas,
-  onIncluir,
-  onSoloVisibles,
-  onOmitir,
-}: {
-  hojas: string[];
-  onIncluir: () => void;
-  onSoloVisibles: () => void;
-  onOmitir: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-    >
-      <p className="font-medium">
-        {hojas.length === 1
-          ? "Este archivo tiene una hoja oculta con formato de PM:"
-          : `Este archivo tiene ${hojas.length} hojas ocultas con formato de PM:`}{" "}
-        {hojas.map((h) => `“${h}”`).join(", ")}.
-      </p>
-      <p className="mt-1 text-xs">
-        Suelen ser hojas de apoyo. Si las subes, cada una se carga como un PM aparte, con el nombre de la
-        hoja en el título.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onSoloVisibles}
-          className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-amber-700"
-        >
-          Subir solo las visibles
-        </button>
-        <button
-          type="button"
-          onClick={onIncluir}
-          className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-sm text-amber-900 transition-colors hover:bg-amber-100"
-        >
-          Subir también las ocultas
-        </button>
-        <button
-          type="button"
-          onClick={onOmitir}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-brand-50"
-        >
-          No subir el archivo
-        </button>
-      </div>
-    </div>
-  );
-}
-
-// Aviso antes de cargar un Excel sobre un PM que ya tiene trabajo en marcha:
-// la versión nueva empieza con todo pendiente y lo liberado, asignado y
-// evaluado se queda en la versión anterior.
-function ConfirmarImpacto({
-  impactos,
-  onCargar,
-  onOmitir,
-}: {
-  impactos: ImpactoPm[];
-  onCargar: () => void;
-  onOmitir: () => void;
-}) {
-  return (
-    <div
-      role="alert"
-      className="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-    >
-      <p className="font-medium">
-        {impactos.length === 1
-          ? "Este PM ya tiene trabajo en marcha."
-          : `${impactos.length} PM de este archivo ya tienen trabajo en marcha.`}
-      </p>
-      <ul className="mt-2 flex flex-col gap-3">
-        {impactos.map((i) => {
-          const m = i.enMarcha;
-          const detalle = [
-            m.itemsLiberados > 0 ? `${plural(m.itemsLiberados, "ítem liberado", "ítems liberados")} a Producción` : null,
-            m.asignaciones > 0
-              ? `${plural(m.asignaciones, "asignación", "asignaciones")}${
-                  m.asignacionesConEntregas > 0 ? ` (${m.asignacionesConEntregas} con entregas)` : ""
-                }`
-              : null,
-            m.itemsEvaluados > 0 ? `${plural(m.itemsEvaluados, "ítem evaluado", "ítems evaluados")} por Calidad` : null,
-          ].filter(Boolean);
-          return (
-            <li key={`${i.hoja}-${i.numeroPedido}`}>
-              <p className="font-medium">
-                <span className="font-mono">{i.numeroPedido}</span> · v{i.versionActiva} → v{i.versionNueva}
-                {impactos.length > 1 && <span className="font-normal text-amber-800"> · hoja “{i.hoja}”</span>}
-              </p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
-                <li>
-                  {i.igual
-                    ? "El Excel es igual a la versión activa, pero cargarlo igual reinicia la liberación."
-                    : `Cambios: ${describirCambios(i.cambios)}.`}
-                </li>
-                {i.mueblesLiberadosQueCambian + i.mueblesLiberadosQuitados > 0 && (
-                  <li>
-                    De los muebles ya liberados:{" "}
-                    {[
-                      i.mueblesLiberadosQueCambian > 0 ? `${i.mueblesLiberadosQueCambian} cambian` : null,
-                      i.mueblesLiberadosQuitados > 0 ? `${i.mueblesLiberadosQuitados} se quitan` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" y ")}
-                    .
-                  </li>
-                )}
-                {i.mueblesAsignadosQuitados > 0 && (
-                  <li>
-                    {plural(i.mueblesAsignadosQuitados, "mueble con asignaciones", "muebles con asignaciones")} ya no{" "}
-                    {i.mueblesAsignadosQuitados === 1 ? "está" : "están"} en el Excel.
-                  </li>
-                )}
-                <li>Hoy hay: {detalle.join(", ")}.</li>
-              </ul>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="mt-2 text-xs">
-        La versión nueva empieza con todo pendiente: hay que volver a liberarla y recibirá folios nuevos. Lo
-        liberado, asignado y evaluado queda en la versión anterior.
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onCargar}
-          className="rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-amber-700"
-        >
-          Cargar de todos modos
-        </button>
-        <button
-          type="button"
-          onClick={onOmitir}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-brand-50"
-        >
-          Omitir este archivo
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function ResultadoCarga({ resultado }: { resultado: UploadResult | UploadOmitido }) {
-  if (esOmitido(resultado)) {
-    return (
-      <p className="mt-2 rounded border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
-        No se cargó: lo omitiste. El pedido sigue en su versión actual.
-      </p>
-    );
-  }
-  if (esError(resultado)) {
-    // Los errores de la fila de encabezados ya los muestra la vista previa:
-    // no se repiten en la lista.
-    const filaEncabezado = resultado.vistaPrevia?.filaEncabezado;
-    const detalles = (resultado.detalles ?? []).filter(
-      (d) => filaEncabezado == null || d.fila !== filaEncabezado
-    );
-    return (
-      <div className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-        <p className="font-medium">{resultado.error}</p>
-        {detalles.length > 0 && (
-          <ul className="mt-2 list-disc pl-5">
-            {detalles.map((d, i) => (
-              <li key={i}>
-                {d.fila > 0 ? `Fila ${d.fila}: ` : ""}
-                {d.mensaje}
-              </li>
-            ))}
-          </ul>
-        )}
-        {resultado.vistaPrevia && (
-          <VistaPreviaFormato
-            vista={resultado.vistaPrevia}
-            filasConError={(resultado.detalles ?? []).map((d) => d.fila).filter((f) => f > 0)}
-          />
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <div className="mt-2 rounded border border-green-300 bg-green-50 p-3 text-sm text-green-800">
-        <p className="font-medium">
-          {resultado.pedidos.every((p) => p.sin_cambios)
-            ? "Este archivo ya estaba cargado y sus ítems no cambiaron: no se creó una versión nueva."
-            : resultado.pedidos.length === 1
-              ? "Pedido cargado correctamente."
-              : `${resultado.pedidos.length} pedidos cargados correctamente (uno por hoja).`}
-        </p>
-        <ul className="mt-3 flex flex-col gap-2">
-          {resultado.pedidos.map((p) => (
-            <li
-              key={p.pedido_id}
-              className="flex flex-col gap-3 rounded-lg border border-green-200 bg-white/70 p-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="min-w-0">
-                <p className="font-semibold text-green-900">{p.numero_pedido}</p>
-                <p className="text-xs text-green-700">
-                  {resultado.pedidos.length > 1 && <>hoja &ldquo;{p.hoja}&rdquo; · </>}
-                  {p.sin_cambios ? (
-                    <>sin cambios: sigue en la versión {p.numero_version}</>
-                  ) : (
-                    <>versión {p.numero_version}</>
-                  )}{" "}
-                  · {p.items_mo} muebles y {p.items_fu} componentes
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href={`/planeacion/pedidos/${p.pedido_id}`}
-                  className="inline-flex min-h-11 items-center rounded-lg bg-brand-500 px-5 text-sm font-semibold text-on-brand shadow-sm transition-colors hover:bg-brand-400"
-                >
-                  Abrir pedido
-                </Link>
-                {p.numero_version > 1 && !p.sin_cambios && (
-                  <Link
-                    href={`/planeacion/pedidos/${p.pedido_id}/cambios?a=${p.numero_version}`}
-                    className="inline-flex min-h-11 items-center rounded-lg border border-green-300 bg-white px-4 text-sm font-medium text-green-900 hover:bg-green-50"
-                  >
-                    Ver qué cambió
-                  </Link>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
-        {resultado.hojasIgnoradas && resultado.hojasIgnoradas.length > 0 && (
-          <p className="mt-2 text-xs text-green-700">
-            Hojas sin formato de PM que no se cargaron:{" "}
-            {resultado.hojasIgnoradas.map((h) => `“${h}”`).join(", ")}.
-          </p>
-        )}
-        {resultado.ocultasOmitidas && resultado.ocultasOmitidas.length > 0 && (
-          <p className="mt-2 text-xs text-green-700">
-            Hojas ocultas que no se subieron:{" "}
-            {resultado.ocultasOmitidas.map((h) => `“${h}”`).join(", ")}.
-          </p>
-        )}
-      </div>
-      {resultado.avisos && resultado.avisos.length > 0 && (
-        <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-medium">
-            Se cargó, pero revisa estos avisos del Excel: datos incompletos o que causarán
-            descuadres en los recibos ({resultado.avisos.length}):
-          </p>
-          <ul className="mt-2 list-disc pl-5">
-            {resultado.avisos.map((d, i) => (
-              <li key={i}>
-                {d.fila > 0 ? `Fila ${d.fila}: ` : ""}
-                {d.mensaje}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </>
-  );
-}
+
