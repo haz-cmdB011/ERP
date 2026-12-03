@@ -1201,3 +1201,28 @@ html.transicion-tema *::after {
     background: #fff;
   }
 }
+
+/* Easter egg (src/components/easter-egg.tsx): la silla cruza la pantalla y da saltitos al caminar. */
+@keyframes easter-egg-camina {
+  from {
+    transform: translateX(-80px);
+  }
+  to {
+    transform: translateX(calc(100vw + 40px));
+  }
+}
+@keyframes easter-egg-salta {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(4deg);
+  }
+}
+.easter-egg-camina {
+  animation: easter-egg-camina 14s linear forwards;
+}
+.easter-egg-salta {
+  animation: easter-egg-salta 0.5s ease-in-out infinite;
+}

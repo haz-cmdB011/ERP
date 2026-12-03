@@ -9,6 +9,7 @@ import FondoMobiliario from "@/components/fondo-mobiliario";
 import EstadoEnvios from "@/components/estado-envios";
 import SalidasSuaves from "@/components/salidas-suaves";
 import ToqueDeshabilitado from "@/components/toque-deshabilitado";
+import EasterEgg from "@/components/easter-egg";
 
 // Tipografía del estilo clásico (y de "Vidrio").
 const geistSans = Geist({
@@ -98,6 +99,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <EstadoEnvios />
         <SalidasSuaves />
         <ToqueDeshabilitado />
+        <EasterEgg />
       </body>
     </html>
   );
