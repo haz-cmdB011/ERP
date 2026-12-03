@@ -63,6 +63,9 @@ export interface PlaneacionMetadata {
 
 export interface FilaError {
   fila: number;
+  // Columna (desde 1) de la celda con el problema, si se sabe: la vista del
+  // archivo marca esa celda (ver vista-excel.ts).
+  columna?: number;
   mensaje: string;
 }
 
@@ -74,6 +77,8 @@ export interface ParseResultOk {
   // Datos incompletos que no impiden la carga (ej. un ítem sin descripción
   // o sin cantidad): se guardan igual y se muestran para revisarlos.
   avisos: FilaError[];
+  // Columna (desde 1) de cada encabezado reconocido, por su nombre canónico.
+  columnas: Record<string, number>;
 }
 
 export interface ParseResultError {

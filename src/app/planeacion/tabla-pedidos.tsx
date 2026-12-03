@@ -17,9 +17,12 @@ export interface PedidoLista {
 export default function TablaPedidos({
   pedidos,
   esAdmin,
+  conAvisos,
 }: {
   pedidos: PedidoLista[];
   esAdmin: boolean;
+  // PM cuya versión activa se cargó con avisos del Excel: llevan "Revisar" y un enlace a su pestaña Excel.
+  conAvisos?: Set<string>;
 }) {
   return (
     <ul className="lista-animada flex flex-col gap-3">
@@ -39,6 +42,15 @@ export default function TablaPedidos({
               </EnlaceFila>
               <p className="line-clamp-2 break-words text-sm text-slate-700">{p.proyectos?.nombre ?? "—"}</p>
               <p className="text-xs text-slate-500">Entrega: {formatoFechaDMA(p.fecha_entrega)}</p>
+              {conAvisos?.has(p.id) && (
+                <EnlaceFila
+                  href={`/planeacion/pedidos/${p.id}?pestana=excel`}
+                  title="Se cargó con avisos del Excel: revísalos y corrígelos en su pestaña Excel."
+                  className="relative z-10 mt-1 inline-flex min-h-8 w-fit items-center whitespace-nowrap rounded-full bg-amber-100 px-2.5 text-xs font-medium text-amber-900 hover:bg-amber-200"
+                >
+                  Revisar en el Excel
+                </EnlaceFila>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:justify-end">
               {activa ? (

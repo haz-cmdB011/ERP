@@ -29,3 +29,39 @@ muebles: con cientos de PM fallaban por la dirección demasiado larga y la lista
 Ahora leen solo lo que tiene cancelaciones o papelera (`cargarCancelados`, `src/lib/planeacion/cancelados-db.ts`) y la lista
 principal de Planeación pagina.
 **Imagen del mueble** (20 nov 2026): en muchos PM la foto va junto al primer componente, no junto a la fila del mueble (de 36 muebles reales, 29 no traían foto propia). `imagenesDeItems` (`src/lib/compartido/imagenes.ts`) le da al mueble sin foto la del primer componente que tenga; no cambia datos.
+
+## Ver y corregir el PM como en Excel (3 dic 2026)
+
+Todo PM se puede ver **como en Excel** (letras de columna, números de fila, anchos, combinadas, negritas y rellenos) con
+cada **error** (rojo: impide la carga) o **aviso** (ámbar: se cargó, pero revísalo) marcado en su celda, y **corregirlo
+ahí mismo**: se elige la celda y se escribe (Enter guarda y baja, Esc la deja como estaba, Supr la vacía).
+
+- **Al subir** (`upload-form.tsx`): bajo el resultado de cada archivo, haya cargado o no. "Volver a cargar con las
+  correcciones" sube otra vez el archivo original (conserva sus imágenes) y manda las celdas corregidas (todas las de ese
+  archivo, acumuladas); si ya había cargado, sale una versión nueva del PM.
+- **En el pedido**: pestaña **Excel** (`?pestana=excel`, también "Ver Excel" de cada versión en Versiones). Se arma de la
+  copia guardada de la carga (`GET /api/planeacion/cargas/[id]/vista?pedido=`, solo las hojas de ese PM). Solo se corrige la
+  versión activa de un pedido no cancelado; el resultado es una versión nueva, con la pregunta de siempre si el PM ya tiene
+  trabajo en marcha. En Muebles, un aviso lleva a la pestaña si la versión activa se cargó con avisos.
+- **En la lista de Pedidos**: "Revisar" en las O.T. con algún PM cargado con avisos (`pedidosConAvisos`, solo la presencia,
+  sin traer los avisos) y "Revisar en el Excel" en cada PM de la página de la O.T. Los archivos que no se cargaron **no**
+  salen en Pedidos (así se pidió): sus errores se ven y se corrigen al subirlos, en Cargar Excel.
+
+Cómo se corrige (`src/lib/planeacion/editar-excel.ts`): se toca **solo el XML de las celdas corregidas** dentro del ZIP del
+Excel; imágenes, formatos, combinadas y macros quedan igual (exceljs, al reescribir el libro, perdía formas y gastaba mucha
+memoria). Un número escrito tal cual se guarda como número; lo demás, como texto. Una celda con fórmula queda con el valor
+escrito; si era la principal de una fórmula compartida, las que la usaban se quedan con su último valor. Las fórmulas **no se
+recalculan** (el lector usa el último valor que guardó Excel): si se corrige una cantidad hay que corregir también las celdas
+que dependen de ella; el libro queda marcado para recalcularse al abrirlo en Excel y se quita su `calcChain.xml`.
+Después de aplicar las correcciones todo sigue como con un archivo recién subido (`/api/planeacion/upload`): se valida, se
+archiva la copia corregida y se carga. Con `desdeCarga` el archivo sale de la copia guardada de otra carga y con `soloHojas`
+solo se cargan las hojas de ese PM (las demás del archivo no se tocan).
+
+Trampa: la copia guardada de cada carga **no trae imágenes** (`quitarImagenesDelExcel`). Al corregir desde un pedido, cada
+mueble conserva las fotos de su fila en la versión activa (`imagenesDeVersionActiva`: corregir celdas no mueve filas).
+
+Anchos del visor (`src/lib/planeacion/anchos-columnas.ts`): como el "Autoajustar" de Excel, cada columna mide lo que su texto más
+largo (o lo del archivo, si es mayor), hasta 320 px; lo que pase de ahí sigue en otra línea y la fila crece (nada se corta con "…").
+Las celdas combinadas a lo ancho no ensanchan columnas, y las ocultas se muestran con su texto y la letra en cursiva. Arrastrar el
+borde de una columna cambia su ancho; doble clic lo vuelve a ajustar. La tabla lleva su ancho total explícito: con ancho automático el
+navegador apretaba las columnas.

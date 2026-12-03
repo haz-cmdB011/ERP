@@ -13,6 +13,8 @@ export interface FilaLista {
   avance: React.ReactNode;
   // Acción propia de la fila (enviar a la papelera un PM sin O.T.), solo para quien administra.
   accion?: React.ReactNode;
+  // Marca junto al título (p. ej. "Revisar": un PM se cargó con avisos del Excel).
+  etiqueta?: React.ReactNode;
 }
 
 // Lista de Pedidos de Planeación y de Calidad: una tarjeta por O.T., del mismo tamaño y estilo que la de
@@ -43,6 +45,7 @@ export default function ListaPedidos({
             >
               {f.titulo}
             </EnlaceFila>
+            {f.etiqueta && <span className="ml-2 align-middle">{f.etiqueta}</span>}
             <p className="line-clamp-2 break-words text-sm text-slate-700">
               {[f.proyecto, f.cliente, f.pedidos > 1 ? `${f.pedidos} pedidos` : null].filter(Boolean).join(" · ")}
             </p>

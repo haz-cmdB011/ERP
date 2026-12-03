@@ -19,11 +19,13 @@ import { cargarRutas, type RutaGuardada } from "@/lib/produccion/rutas-db";
 import { cargarPartes } from "@/lib/produccion/partes-db";
 import type { ParteDespiece } from "@/lib/produccion/flujo-mueble";
 import { formatoFechaDMA } from "@/lib/resumen/entrega";
+import EditorPm from "../../editor-pm";
 
 import { paginarTodo } from "@/lib/supabase/paginar";
 interface VersionRow {
   id: string;
   numero_version: number;
+  carga_id: string | null;
   es_version_activa: boolean;
   notas: string | null;
   created_at: string;
@@ -32,6 +34,8 @@ interface VersionRow {
     filas_totales: number | null;
     filas_exitosas: number | null;
     estado: string;
+    // Errores o avisos de la carga (un PM cargado solo guarda avisos).
+    errores: unknown[] | null;
   } | null;
 }
 
@@ -54,6 +58,8 @@ interface ItemRow {
 }
 
 export const generateMetadata = metadataPedido;
+
+type Pestana = "muebles" | "excel" | "versiones";
 
 export default async function PedidoDetailPage({
   params,
@@ -91,7 +97,7 @@ export default async function PedidoDetailPage({
   const versionesPromesa = supabase
     .from("pedido_versiones")
     .select(
-      "id, numero_version, es_version_activa, notas, created_at, cargas_archivo:carga_id ( nombre_archivo, filas_totales, filas_exitosas, estado )"
+      "id, numero_version, carga_id, es_version_activa, notas, created_at, cargas_archivo:carga_id ( nombre_archivo, filas_totales, filas_exitosas, estado, errores )"
     )
     .eq("pedido_id", id)
     .order("numero_version", { ascending: false })
@@ -114,8 +120,9 @@ export default async function PedidoDetailPage({
     versiones?.[0] ||
     null;
 
-  // Dos pestañas (?pestana=): Muebles (por omisión) y Versiones (selector, qué cambió y Seguimiento).
-  const pestanaActiva: "muebles" | "versiones" = pestana === "versiones" ? "versiones" : "muebles";
+  // Tres pestañas (?pestana=): Muebles (por omisión), Excel (el archivo como en Excel, con sus avisos marcados y
+  // para corregirlo) y Versiones (selector, qué cambió y Seguimiento).
+  const pestanaActiva: Pestana = pestana === "versiones" || pestana === "excel" ? pestana : "muebles";
   const versionActiva = versiones?.find((v) => v.es_version_activa) ?? versiones?.[0] ?? null;
   // La pestaña Versiones trabaja siempre con la activa (el Seguimiento solo tiene sentido para ella).
   const versionVista = pestanaActiva === "versiones" ? versionActiva : versionSeleccionada;
@@ -242,10 +249,15 @@ export default async function PedidoDetailPage({
   // Para no perder la versión elegida al cambiar de pestaña.
   const base = `/planeacion/pedidos/${id}`;
   const conVersion = version ? `version=${encodeURIComponent(version)}` : "";
-  const hrefPestana = (p: "muebles" | "versiones") => {
-    const qs = [p === "versiones" ? "pestana=versiones" : "", conVersion].filter(Boolean).join("&");
+  const hrefPestana = (p: Pestana) => {
+    const qs = [p === "muebles" ? "" : `pestana=${p}`, conVersion].filter(Boolean).join("&");
     return qs ? `${base}?${qs}` : base;
   };
+
+  // La pestaña sin ?version= (la activa).
+  const hrefPestanaActiva = (p: Pestana) => (p === "muebles" ? base : `${base}?pestana=${p}`);
+  // Avisos con los que se cargó la versión activa: se invita a revisarlos en el Excel.
+  const avisosActiva = versionActiva?.cargas_archivo?.errores?.length ?? 0;
 
   const tarjetaCancelar = (
     <CancelarPedido
@@ -302,6 +314,7 @@ export default async function PedidoDetailPage({
             activa={pestanaActiva}
             items={[
               { id: "muebles", etiqueta: "Muebles", icono: "muebles", href: hrefPestana("muebles") },
+              { id: "excel", etiqueta: "Excel", icono: "reporte", href: hrefPestana("excel") },
               { id: "versiones", etiqueta: "Versiones", icono: "versiones", href: hrefPestana("versiones") },
             ]}
           />
@@ -322,6 +335,20 @@ export default async function PedidoDetailPage({
                     </Link>
                   </p>
                 )}
+                {avisosActiva > 0 && versionSeleccionada.es_version_activa && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                    <span className="min-w-0 flex-1">
+                      Este PM se cargó con {avisosActiva === 1 ? "1 aviso" : `${avisosActiva} avisos`} del Excel (datos
+                      incompletos o que descuadran los recibos).
+                    </span>
+                    <Link
+                      href={hrefPestana("excel")}
+                      className="inline-flex min-h-10 items-center rounded-lg border border-amber-400 bg-white px-3 font-medium hover:bg-amber-100"
+                    >
+                      {puedeEditar ? "Ver y corregir en el Excel" : "Ver en el Excel"}
+                    </Link>
+                  </div>
+                )}
                 {muebles.length > 0 && (
                   <ItemsTabla
                     muebles={muebles}
@@ -334,6 +361,37 @@ export default async function PedidoDetailPage({
                 {/* Lo último de la pantalla, siempre a la vista (no se muestra sin permiso de editar). */}
                 {!pedido.cancelado_en && tarjetaCancelar}
               </>
+            ) : pestanaActiva === "excel" ? (
+              versionSeleccionada.carga_id ? (
+                <>
+                  {!versionSeleccionada.es_version_activa && (
+                    <p className="text-sm text-amber-700">
+                      Estás viendo el Excel de la versión {versionSeleccionada.numero_version}, que ya no es la activa.{" "}
+                      <Link href={hrefPestanaActiva("excel")} className="font-medium underline">
+                        Ver la activa
+                      </Link>
+                    </p>
+                  )}
+                  {/* key: al cargar una versión nueva (corregida) el visor abre su archivo. */}
+                  <EditorPm
+                    key={versionSeleccionada.carga_id}
+                    cargaId={versionSeleccionada.carga_id}
+                    pedidoId={id}
+                    puedeCorregir={puedeEditar && versionSeleccionada.es_version_activa && !pedido.cancelado_en}
+                    motivoSinCorregir={
+                      !puedeEditar
+                        ? undefined
+                        : pedido.cancelado_en
+                          ? "El pedido está cancelado: no se corrige."
+                          : !versionSeleccionada.es_version_activa
+                            ? "Solo se corrige la versión activa."
+                            : undefined
+                    }
+                  />
+                </>
+              ) : (
+                <p className="text-sm text-slate-500">Esta versión no guardó su archivo de Excel.</p>
+              )
             ) : (
               <>
                 <section className="flex flex-col gap-3">
@@ -364,6 +422,14 @@ export default async function PedidoDetailPage({
                           >
                             Ver muebles
                           </Link>
+                          {v.carga_id && (
+                            <Link
+                              href={`${base}?pestana=excel&version=${v.numero_version}`}
+                              className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-brand-50"
+                            >
+                              Ver Excel
+                            </Link>
+                          )}
                           {v.numero_version > 1 && (
                             <Link
                               href={`${base}/cambios?a=${v.numero_version}`}
