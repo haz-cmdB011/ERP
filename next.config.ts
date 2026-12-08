@@ -69,6 +69,9 @@ const cacheEstaticos = [
 const nextConfig: NextConfig = {
   // No anunciar la tecnología del servidor.
   poweredByHeader: false,
+  // exceljs se carga con el require de Node, sin empaquetar: arrastra unzipper, que menciona @aws-sdk/client-s3 (no
+  // instalado ni usado) y la compilación fallaba por no encontrarlo.
+  serverExternalPackages: ["exceljs"],
   async headers() {
     return [
       { source: "/:path*", headers: cabecerasSeguridad },
