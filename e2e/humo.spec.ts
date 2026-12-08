@@ -101,6 +101,29 @@ test.describe("instalar la app", () => {
     await expect(page.getByRole("button", { name: "Instalar app" })).toBeEnabled();
   });
 
+  test("en iPhone una barra fija dice cómo crear el acceso directo y no tapa los botones", async ({ browser, baseURL }) => {
+    const contexto = await browser.newContext({
+      baseURL,
+      viewport: { width: 375, height: 553 },
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+    });
+    const page = await contexto.newPage();
+    await page.goto("/instalar");
+    const barra = page.getByRole("region", { name: "Crear acceso directo" });
+    await expect(barra).toBeVisible();
+    for (const paso of ["Tres puntos", "Compartir", "Agregar a inicio"]) {
+      await expect(barra.getByText(paso, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByRole("button", { name: /Instalar app|Preparando/ })).toHaveCount(0);
+    // Hasta abajo, lo último de la página queda por encima de la barra.
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: "instant" }));
+    const ultimo = (await page.getByRole("link", { name: "Aviso de privacidad" }).boundingBox())!;
+    const caja = (await barra.boundingBox())!;
+    expect(ultimo.y + ultimo.height).toBeLessThanOrEqual(caja.y);
+    await contexto.close();
+  });
+
   test("la hoja con el QR abre sin sesión y trae los tres pasos", async ({ page }) => {
     await page.goto("/instalar/hoja");
     await expect(page.getByRole("heading", { name: "Instala la app del ERP" })).toBeVisible();

@@ -7,12 +7,14 @@ import { AVISO_ERROR_AUTH, BOTON_AUTH, ENLACE_AUTH, Girando } from "@/components
 import {
   ESPERA_AVISO_MS,
   PAUSA_AL_INSTALAR_MS,
+  guiaIos,
   instalaConBoton,
   plataformaDe,
   textoBoton,
   type EstadoInstalacion,
   type Plataforma,
 } from "@/lib/ui/instalar-app";
+import BarraIos from "./barra-ios";
 
 // El evento que Chrome manda cuando la app se puede instalar: guardado, deja pedir la instalación con el botón.
 interface EventoInstalar extends Event {
@@ -34,7 +36,7 @@ function leerEnApp(): boolean {
 }
 
 // Instalar la app y entrar: en Chrome un botón pide la instalación y, al aceptar, pasa al inicio de sesión
-// (el de siempre); en iPhone se explica cómo agregarla desde "Compartir". Siempre se puede entrar sin instalar.
+// (el de siempre); en iPhone una barra fija abajo dice qué tocar para agregarla. Siempre se puede entrar sin instalar.
 export default function InstalarApp() {
   const router = useRouter();
   const plataforma = useSyncExternalStore(suscribirNada, leerPlataforma, () => "otra" as Plataforma);
@@ -110,21 +112,16 @@ export default function InstalarApp() {
     );
   }
 
-  // iPhone y iPad: no hay botón, se agrega a mano.
+  // iPhone y iPad: no hay botón, se agrega a mano con lo que dice la barra de abajo.
   if (plataforma === "ios") {
     return (
       <div className="flex flex-col gap-5">
+        <p className="text-sm leading-relaxed text-slate-700">
+          Sigue la barra de abajo para poner el ERP en tu pantalla de inicio. Después ábrelo desde su ícono.
+        </p>
         <AvisoCuenta />
-        <ol className="flex flex-col gap-3 text-sm text-slate-700">
-          <Paso n={1}>
-            Toca <strong>Compartir</strong> (el cuadro con la flecha hacia arriba).
-          </Paso>
-          <Paso n={2}>
-            Elige <strong>Agregar a inicio</strong>.
-          </Paso>
-          <Paso n={3}>Abre la app desde tu pantalla de inicio e inicia sesión.</Paso>
-        </ol>
         <AccesosCuenta />
+        <BarraIos guia={guiaIos(navigator.userAgent)} />
       </div>
     );
   }
@@ -208,19 +205,5 @@ function AccesosCuenta() {
         Ya tengo cuenta: iniciar sesión
       </Link>
     </div>
-  );
-}
-
-function Paso({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <li className="flex items-start gap-3">
-      <span
-        aria-hidden="true"
-        className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-900"
-      >
-        {n}
-      </span>
-      <span className="leading-relaxed">{children}</span>
-    </li>
   );
 }
