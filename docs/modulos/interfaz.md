@@ -48,8 +48,10 @@ La app se instala desde Chrome o Safari (manifest en `src/app/manifest.ts`, íco
 worker: Chrome ya no lo exige para instalar). **`/instalar`** (pública, `src/app/instalar/`): en Chrome un botón pide la
 instalación con el aviso `beforeinstallprompt` y, al aceptar (o con `appinstalled`), muestra el aviso de **registrarse primero si es la primera vez / ingresar los datos si ya
 tiene cuenta** (botones "Registrarme" y "Ya tengo cuenta", y una pausa de `PAUSA_AL_INSTALAR_MS` que se cancela al tocarlos)
-y pasa solo a `/login`; en iPhone
-explica *Compartir → Agregar a inicio*; siempre queda "Entrar sin instalar". La app instalada abre en `/` y sin sesión
+y pasa solo a `/login`; en iPhone y iPad
+(Apple no permite instalar con un botón) una **barra fija abajo, "Crea tu acceso directo"** (`barra-ios.tsx`), dice qué tocar según
+`guiaIos`: Safari desde iOS 26 (••• → Compartir → Agregar a inicio), Safari anterior, otro navegador, o dentro de WhatsApp/Facebook
+(ahí no se puede: ofrece copiar la dirección para abrirla en Safari); siempre queda "Entrar sin instalar". La app instalada abre en `/` y sin sesión
 cae al login de siempre (correo y contraseña). **`/instalar/hoja`** (pública) es la hoja carta con el QR y los tres pasos
 (Escanea, Instala, Entra); el QR lleva `getBaseUrl()` + `/instalar`, así que se imprime desde la dirección real del ERP.
 Lógica sin navegador en `src/lib/ui/instalar-app.ts`; pruebas en `e2e/humo.spec.ts` ("instalar la app"). Solo se pide

@@ -178,6 +178,10 @@ body {
 .pie-seguro {
   padding-bottom: max(1rem, env(safe-area-inset-bottom));
 }
+/* Barra de "Crea tu acceso directo" (/instalar en iPhone): deja lugar para que no tape lo de abajo. */
+body:has([data-barra-instalar]) .pie-seguro {
+  padding-bottom: calc(14rem + env(safe-area-inset-bottom));
+}
 
 /* Impresión desde el navegador (botón "Imprimir"): hoja carta con márgenes
    de 0.5" y las fichas maquetadas igual que en el PDF descargado

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instalaConBoton, plataformaDe, textoBoton } from "./instalar-app";
+import { guiaIos, instalaConBoton, plataformaDe, textoBoton } from "./instalar-app";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
@@ -45,5 +45,33 @@ describe("textoBoton", () => {
     expect(textoBoton("instalando")).toBe("Instalando…");
     expect(textoBoton("instalada")).toBe("Instalada");
     expect(textoBoton("rechazada")).toBe("Instalar app");
+  });
+});
+
+describe("guiaIos", () => {
+  const IPHONE_26 =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+  const IPHONE_CHROME =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0.0.0 Mobile/15E148 Safari/604.1";
+
+  it("en Safari de siempre, Compartir está a la vista", () => {
+    expect(guiaIos(IPHONE)).toEqual({ lugar: "safari", pasos: ["compartir", "agregar"] });
+  });
+
+  it("desde iOS 26, primero el botón de los tres puntos (aunque el user agent diga iOS 18)", () => {
+    expect(guiaIos(IPHONE_26)).toEqual({ lugar: "safari", pasos: ["menu", "compartir", "agregar"] });
+  });
+
+  it("en iPad (también con iOS 26) y en otros navegadores no hay tres puntos", () => {
+    expect(guiaIos(MAC_SAFARI)).toEqual({ lugar: "safari", pasos: ["compartir", "agregar"] });
+    expect(guiaIos(MAC_SAFARI.replace("17.4", "26.0")).pasos).toEqual(["compartir", "agregar"]);
+    expect(guiaIos(IPHONE_CHROME)).toEqual({ lugar: "otro-navegador", pasos: ["compartir", "agregar"] });
+  });
+
+  it("dentro de otra app (WhatsApp, Facebook, Google) hay que abrirla en Safari", () => {
+    const sinSafari = IPHONE.replace(" Safari/604.1", "").replace("Version/17.4 ", "");
+    for (const ua of [sinSafari, `${sinSafari} [FBAN/FBIOS;FBAV/450]`, IPHONE.replace("Version/17.4", "GSA/310.0")]) {
+      expect(guiaIos(ua).lugar, ua).toBe("dentro-de-app");
+    }
   });
 });
