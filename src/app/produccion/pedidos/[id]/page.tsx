@@ -3,6 +3,7 @@ import Migas from "@/components/migas";
 import { metadataPedido } from "@/lib/planeacion/titulo-pedido";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { formatoFechaDMA } from "@/lib/resumen/entrega";
 import { getImagenesConGrandePorItem } from "@/lib/compartido/imagenes";
 import PestanasPedido from "./pestanas-pedido";
 import ItemsLiberacionTable, {
@@ -146,7 +147,7 @@ export default async function PedidoProduccionPage({
           {pedido.proyectos?.nombre} — {pedido.proyectos?.cliente}
         </p>
         <p className="mt-1 text-xs font-medium text-slate-500">
-          Entrega: {pedido.fecha_entrega ?? "—"}
+          Entrega: {formatoFechaDMA(pedido.fecha_entrega)}
         </p>
       </div>
 

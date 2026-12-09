@@ -3,6 +3,7 @@ import Migas from "@/components/migas";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { formatoFechaDMA } from "@/lib/resumen/entrega";
 import { traerTodo } from "@/lib/supabase/traer-todo";
 import { ErrorLectura } from "@/lib/supabase/paginar";
 
@@ -164,7 +165,7 @@ export default async function OrdenTrabajoProduccionPage({
                     )}
                   </p>
                   <p className="text-sm text-slate-700">{p.proyectos?.nombre ?? "—"}</p>
-                  <p className="text-xs text-slate-500">Entrega: {p.fecha_entrega ?? "—"}</p>
+                  <p className="text-xs text-slate-500">Entrega: {formatoFechaDMA(p.fecha_entrega)}</p>
                 </div>
                 <div className="flex flex-col gap-1 text-sm text-slate-700 sm:w-56">
                   {conteo ? (
