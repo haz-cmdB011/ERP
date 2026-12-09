@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import EstadoVacio from "@/components/estado-vacio";
 import { createClient } from "@/lib/supabase/server";
 import { leer } from "@/lib/supabase/leer";
 import { getBaseUrl } from "@/lib/site-url";
@@ -67,7 +68,18 @@ export default async function EtiquetasPage({
           .is("eliminacion_solicitada_en", null)
           .or("estado_revision.is.null,estado_revision.neq.cancelado");
   const items = await leer(consulta.order("fila_excel_origen").returns<ItemEtiqueta[]>(), "planeacion_items");
-  if (!items || items.length === 0) notFound();
+  if (!items || items.length === 0) {
+    return (
+      <main className="mx-auto flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
+        <h1 className="text-xl font-semibold text-slate-900">Etiquetas QR — {pedido.numero_pedido}</h1>
+        <EstadoVacio
+          titulo="Todavía no hay etiquetas"
+          descripcion="Las etiquetas salen de los muebles liberados, y este pedido aún no tiene ninguno."
+          accion={{ href: `/produccion/pedidos/${id}`, etiqueta: "Ir al pedido" }}
+        />
+      </main>
+    );
+  }
 
   const folios = await leer(
     supabase

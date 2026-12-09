@@ -336,8 +336,8 @@ export default async function PedidoDetailPage({
                   </p>
                 )}
                 {avisosActiva > 0 && versionSeleccionada.es_version_activa && (
-                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                    <span className="min-w-0 flex-1">
+                  <div className="flex flex-col items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 sm:flex-row sm:items-center">
+                    <span className="min-w-0 sm:flex-1">
                       Este PM se cargó con {avisosActiva === 1 ? "1 aviso" : `${avisosActiva} avisos`} del Excel (datos
                       incompletos o que descuadran los recibos).
                     </span>

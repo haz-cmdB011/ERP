@@ -377,7 +377,7 @@ export default async function PedidoCalidadPage({
           {pedido.proyectos?.nombre} — {pedido.proyectos?.cliente}
         </p>
         {pedido.fecha_entrega && (
-          <p className="mt-1 text-xs font-medium text-slate-500">Entrega: {pedido.fecha_entrega}</p>
+          <p className="mt-1 text-xs font-medium text-slate-500">Entrega: {formatoFechaDMA(pedido.fecha_entrega)}</p>
         )}
       </div>
 

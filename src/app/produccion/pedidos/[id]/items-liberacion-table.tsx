@@ -542,6 +542,7 @@ export default function ItemsLiberacionTable({
                     etiqueta: "Etiquetas QR de los liberados",
                     href: `/produccion/pedidos/${pedidoId}/etiquetas`,
                     target: "_blank",
+                    deshabilitada: !muebles.some(estaLiberado),
                   },
                 ]}
               />

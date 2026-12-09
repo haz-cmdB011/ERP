@@ -137,7 +137,7 @@ export default async function CalidadListPage({
           name="q"
           defaultValue={busqueda}
           placeholder="Buscar O.T., PM, proyecto o cliente..."
-          className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-brand-600 focus:outline-none"
         />
         <button
           type="submit"

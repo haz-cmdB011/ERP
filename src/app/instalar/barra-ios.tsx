@@ -11,6 +11,7 @@ const TEXTO_PASO: Record<PasoIos, string> = {
 };
 
 // Barra fija abajo, solo en iPhone y iPad: qué tocar para dejar el ERP como acceso directo en la pantalla de inicio.
+// Con el celular acostado va en un solo renglón, para no tapar la pantalla.
 // Va en <body> con un portal: dentro del panel del estilo "Vidrio" (backdrop-filter) no quedaría fija a la pantalla.
 export default function BarraIos({ guia }: { guia: GuiaIos }) {
   return createPortal(
@@ -18,7 +19,7 @@ export default function BarraIos({ guia }: { guia: GuiaIos }) {
       data-barra-instalar
       role="region"
       aria-label="Crear acceso directo"
-      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md rounded-t-2xl border border-b-0 border-slate-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-slate-800 shadow-2xl print:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md rounded-t-2xl border border-b-0 border-slate-200 bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-slate-800 shadow-2xl print:hidden [@media(max-height:480px)]:flex [@media(max-height:480px)]:max-w-2xl [@media(max-height:480px)]:items-center [@media(max-height:480px)]:gap-6"
     >
       <div className="flex items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -42,7 +43,7 @@ export default function BarraIos({ guia }: { guia: GuiaIos }) {
 function Pasos({ guia }: { guia: GuiaIos }) {
   return (
     <>
-      <ol className="mt-3 flex items-start justify-between gap-1">
+      <ol className="mt-3 flex items-start [@media(max-height:480px)]:mt-0 [@media(max-height:480px)]:flex-1 justify-between gap-1">
         {guia.pasos.map((paso, i) => (
           <Fragment key={paso}>
             {i > 0 && (
@@ -59,7 +60,7 @@ function Pasos({ guia }: { guia: GuiaIos }) {
           </Fragment>
         ))}
       </ol>
-      <p className="mt-2 text-center text-xs leading-relaxed text-slate-600">
+      <p className="mt-2 text-center text-xs leading-relaxed text-slate-600 [@media(max-height:480px)]:hidden">
         {guia.pasos[0] === "menu"
           ? "¿Ya ves Compartir? Empieza ahí. Si no sale Agregar a inicio, toca Ver más."
           : "Si no sale Agregar a inicio, desliza la lista."}
@@ -83,7 +84,7 @@ function CopiarDireccion() {
   }
 
   return (
-    <div className="mt-3">
+    <div className="mt-3 [@media(max-height:480px)]:mt-0 [@media(max-height:480px)]:flex-1">
       <button
         type="button"
         onClick={copiar}

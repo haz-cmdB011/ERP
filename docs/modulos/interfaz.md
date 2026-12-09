@@ -34,6 +34,15 @@ Para que nada se corte a 375 px: filtros segmentados a todo lo ancho (2 × 2 o c
 Calidad › O.T.). Para revisar una pantalla: a 375 px, en cada control visible `document.elementFromPoint` en su
 centro y orillas debe devolver el control o algo dentro de él.
 
+Trampas que ya salieron (revisión de diciembre 2026, a 320, 375, 768, 1024 y 1920 px): un `input` con `flex-1` junto a
+un botón necesita `min-w-0` o empuja el botón fuera de la pantalla (buscadores de Planeación y Calidad); un aviso
+con texto y botón va en columna en celular (`flex-col sm:flex-row`), porque `flex-wrap` con `flex-1` aplasta el
+texto en vez de bajar el botón; las migas (`src/components/migas.tsx`) dejan completos los tramos cortos y recortan
+con "…" los largos (el PM con el nombre del proyecto), que si no se encimaban con "Descargar PDF"; un botón de
+texto largo lleva `min-h-11 py-2 text-center` y no `h-11`. Una opción de menú que llevaría a una página vacía sale
+apagada (`deshabilitada`) y la página explica por qué con `EstadoVacio`, en vez de un 404 (Etiquetas QR sin muebles
+liberados). Fechas a la vista con `formatoFechaDMA` (`07/12/2026`), nunca la fecha cruda de la base.
+
 Paneles flotantes (menú "Más", sugerencias de Material y Unidad en el despiece): van en un portal al `<body>` con
 `position: fixed`. Dentro de un ancestro con `backdrop-blur`, `transform` o `filter` (la barra sticky de acciones) el
 `fixed` se mide contra ese ancestro y el panel sale corrido; y se mide desde `document.documentElement.clientWidth`,
@@ -51,7 +60,7 @@ tiene cuenta** (botones "Registrarme" y "Ya tengo cuenta", y una pausa de `PAUSA
 y pasa solo a `/login`; en iPhone y iPad
 (Apple no permite instalar con un botón) una **barra fija abajo, "Crea tu acceso directo"** (`barra-ios.tsx`), dice qué tocar según
 `guiaIos`: Safari desde iOS 26 (••• → Compartir → Agregar a inicio), Safari anterior, otro navegador, o dentro de WhatsApp/Facebook
-(ahí no se puede: ofrece copiar la dirección para abrirla en Safari); siempre queda "Entrar sin instalar". La app instalada abre en `/` y sin sesión
+(ahí no se puede: ofrece copiar la dirección para abrirla en Safari); con el celular acostado (alto ≤ 480 px) la barra va en un solo renglón para no tapar la pantalla; siempre queda "Entrar sin instalar". La app instalada abre en `/` y sin sesión
 cae al login de siempre (correo y contraseña). **`/instalar/hoja`** (pública) es la hoja carta con el QR y los tres pasos
 (Escanea, Instala, Entra); el QR lleva `getBaseUrl()` + `/instalar`, así que se imprime desde la dirección real del ERP.
 Lógica sin navegador en `src/lib/ui/instalar-app.ts`; pruebas en `e2e/humo.spec.ts` ("instalar la app"). Solo se pide

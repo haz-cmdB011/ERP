@@ -7,7 +7,7 @@ export const CAMPO_AUTH =
   "h-11 w-full rounded-lg border border-slate-300 bg-white px-3.5 text-base text-slate-900 shadow-sm placeholder:text-slate-500 transition-colors focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-500/40";
 export const ETIQUETA_AUTH = "text-sm font-medium text-slate-700";
 export const BOTON_AUTH =
-  "inline-flex h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 text-base font-semibold text-on-brand shadow-sm transition-colors hover:bg-brand-400 focus-visible:outline-brand-700 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-brand-500 px-4 py-2 text-center text-base font-semibold text-on-brand shadow-sm transition-colors hover:bg-brand-400 focus-visible:outline-brand-700 disabled:cursor-not-allowed disabled:opacity-50";
 // Indicador que gira dentro del botón mientras se envía el formulario.
 export function Girando() {
   return (

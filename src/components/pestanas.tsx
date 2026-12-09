@@ -48,7 +48,7 @@ export default function Pestanas({
             aria-controls={idPanel(base)}
             href={p.href}
             scroll={false}
-            className={`-mb-px inline-flex min-h-11 items-center rounded-t-lg border-b-2 px-4 text-sm font-medium transition-colors ${
+            className={`-mb-px inline-flex min-h-11 items-center rounded-t-lg border-b-2 px-2 text-sm min-[360px]:px-4 font-medium transition-colors ${
               esActiva
                 ? "pestana-activa border-brand-600 text-slate-900 mob:border-transparent"
                 : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-800"

@@ -200,7 +200,7 @@ function AccesosCuenta() {
       </Link>
       <Link
         href="/login"
-        className="inline-flex h-11 w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-base font-semibold text-slate-900 shadow-sm transition-colors hover:bg-slate-50 focus-visible:outline-brand-700"
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-center text-base font-semibold text-slate-900 shadow-sm transition-colors hover:bg-slate-50 focus-visible:outline-brand-700"
       >
         Ya tengo cuenta: iniciar sesión
       </Link>
