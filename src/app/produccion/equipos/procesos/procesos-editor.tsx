@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
+import ConfirmDialog from "@/components/confirm-dialog";
 import { useLineaUsuario } from "@/components/catalogo-procesos";
 import { mensajeErrorRpc } from "@/lib/produccion/asignaciones";
 import { LINEA_LABELS, lineasVisibles, type Linea, type ProcesoCatalogo } from "@/lib/produccion/procesos";
@@ -24,12 +25,16 @@ interface Borrador {
 
 // Alta y cambios de los procesos de cada línea (RPC guardar_proceso_produccion). Cada quien ve
 // y cambia los de su línea; el desarrollador, los de las dos. Un proceso no se borra (las rutas y
-// asignaciones lo usan): se desactiva y deja de ofrecerse en rutas y equipos nuevos.
+// asignaciones lo usan): se desactiva y deja de ofrecerse en rutas y equipos nuevos. Solo uno que nunca se
+// usó (un error al darlo de alta) se puede eliminar (RPC eliminar_proceso_produccion).
 export default function ProcesosEditor({
   catalogo,
+  enUso,
   puedeEditar,
 }: {
   catalogo: ProcesoCatalogo[];
+  // Procesos que ya están en alguna ruta, asignación, equipo o despiece: no se eliminan.
+  enUso: string[];
   puedeEditar: boolean;
 }) {
   const router = useRouter();
@@ -37,6 +42,23 @@ export default function ProcesosEditor({
   const [borrador, setBorrador] = useState<Borrador | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aEliminar, setAEliminar] = useState<ProcesoCatalogo | null>(null);
+  const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
+
+  async function eliminar() {
+    if (!aEliminar) return;
+    setEnviando(true);
+    setErrorEliminar(null);
+    const { error } = await createClient().rpc("eliminar_proceso_produccion", { p_clave: aEliminar.clave });
+    setEnviando(false);
+    if (error) {
+      setErrorEliminar(mensajeErrorRpc(error.message));
+      return;
+    }
+    avisar(`Proceso "${aEliminar.nombre}" eliminado`);
+    setAEliminar(null);
+    router.refresh();
+  }
 
   async function guardarProceso(p: {
     clave: string | null;
@@ -156,6 +178,24 @@ export default function ProcesosEditor({
                         >
                           Editar
                         </button>
+                        {!p.es_base && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setErrorEliminar(null);
+                              setAEliminar(p);
+                            }}
+                            disabled={enviando || enUso.includes(p.clave)}
+                            title={
+                              enUso.includes(p.clave)
+                                ? "Ya se usó en una ruta, equipo o asignación: no se elimina. Desactívalo en Editar."
+                                : undefined
+                            }
+                            className="rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Eliminar
+                          </button>
+                        )}
                       </span>
                     )}
                   </li>
@@ -165,6 +205,18 @@ export default function ProcesosEditor({
           </section>
         );
       })}
+
+      <ConfirmDialog
+        open={!!aEliminar}
+        title={`Eliminar "${aEliminar?.nombre ?? ""}"`}
+        message="Se borra del catálogo y no se puede deshacer. Solo se puede porque nunca se usó en una ruta, equipo ni asignación."
+        confirmLabel="Eliminar"
+        destructive
+        busy={enviando}
+        error={errorEliminar}
+        onConfirm={eliminar}
+        onCancel={() => !enviando && setAEliminar(null)}
+      />
 
       {borrador && (
         <Modal

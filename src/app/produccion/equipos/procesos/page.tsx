@@ -13,6 +13,29 @@ export default async function ProcesosPage() {
   const supabase = await createClient();
   const [perfil, catalogo] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
 
+  // Los procesos nuevos que ya se usaron (en una ruta, asignación, equipo o despiece) no se pueden eliminar,
+  // solo desactivar. Los 4 de siempre nunca se eliminan, así que no se consultan.
+  const nuevos = catalogo.filter((p) => !p.es_base).map((p) => p.clave);
+  const enUso = new Set<string>();
+  if (nuevos.length > 0) {
+    const [pasos, asignaciones, equipos, partes] = await Promise.all([
+      supabase.from("pasos_ruta_produccion").select("proceso").in("proceso", nuevos).returns<{ proceso: string }[]>(),
+      supabase.from("asignaciones_produccion").select("proceso").in("proceso", nuevos).returns<{ proceso: string }[]>(),
+      supabase.from("equipos_produccion").select("procesos").overlaps("procesos", nuevos).returns<{ procesos: string[] }[]>(),
+      supabase
+        .from("partes_despiece")
+        .select("procesos_omitidos")
+        .overlaps("procesos_omitidos", nuevos)
+        .returns<{ procesos_omitidos: string[] | null }[]>(),
+    ]);
+    // Si una lectura falla, se toman todos como usados: el botón queda apagado y la base decide igual.
+    if (pasos.error || asignaciones.error || equipos.error || partes.error) nuevos.forEach((c) => enUso.add(c));
+    for (const f of pasos.data ?? []) enUso.add(f.proceso);
+    for (const f of asignaciones.data ?? []) enUso.add(f.proceso);
+    for (const f of equipos.data ?? []) f.procesos.forEach((c) => enUso.add(c));
+    for (const f of partes.data ?? []) (f.procesos_omitidos ?? []).forEach((c) => enUso.add(c));
+  }
+
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-5 p-4 sm:p-6">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-200 pb-4">
@@ -31,6 +54,7 @@ export default async function ProcesosPage() {
       </div>
       <ProcesosEditor
         catalogo={[...catalogo]}
+        enUso={[...enUso]}
         puedeEditar={puedeEditarProduccion(perfil)}
       />
     </main>
