@@ -9,8 +9,7 @@ import { formatoFechaHora } from "@/lib/resumen/entrega";
 import { enviarOGuardar, usuarioActualId } from "@/lib/offline/cola-navegador";
 import CampoSugerencias from "./campo-sugerencias";
 import type { Proceso } from "@/lib/produccion/asignaciones";
-import { useLineaUsuario } from "@/components/catalogo-procesos";
-import { LINEA_LABELS, lineasVisibles, nombreProceso, procesosDeLineas } from "@/lib/produccion/procesos";
+import { LINEA_LABELS, LINEAS, nombreProceso, procesosDeLineas } from "@/lib/produccion/procesos";
 import {
   MATERIALES_SUGERIDOS,
   UNIDADES_SUGERIDAS,
@@ -200,9 +199,9 @@ export default function DespieceEditor({
   );
   const [revisadas, setRevisadas] = useState<Set<number>>(new Set());
   const [entiendeCortada, setEntiendeCortada] = useState(false);
-  // "Pasa por": los procesos activos de la línea de quien ve (el desarrollador, los de las dos).
-  // Quien ve las dos líneas (el desarrollador) las ve en grupos separados, como en la ruta.
-  const gruposProcesos = lineasVisibles(useLineaUsuario())
+  // "Pasa por": los procesos activos de las DOS líneas, para todos (también Madera y Metal), en grupos
+  // separados: una pieza de un mueble con madera y metal puede pasar por procesos de las dos.
+  const gruposProcesos = LINEAS
     .map((linea) => ({ linea, claves: procesosDeLineas([linea]).map((p) => p.clave) }))
     .filter((g) => g.claves.length > 0);
   const procesos = gruposProcesos.flatMap((g) => g.claves);

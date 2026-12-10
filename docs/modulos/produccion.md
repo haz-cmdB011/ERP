@@ -275,7 +275,7 @@ y una asignación es de una parte (`asignaciones_produccion.parte_id`) o del mue
   (`partesParaEntrega`, `src/lib/produccion/entregas-partes.ts`). Anular esa entrega del mueble no devuelve las piezas.
   **Procesos por parte** (migración `procesos_por_parte`, aplicada el 5 nov 2026): cada línea del
   despiece dice por qué procesos NO pasa (`partes_despiece.procesos_omitidos`, `procesos_omitidos` en la línea; vacío =
-  todos, lo normal; "Pasa por" en el editor, nunca los cuatro omitidos). La entrega por partes de una asignación (que es
+  todos, lo normal; "Pasa por" en el editor, nunca todos omitidos; muestra los procesos de Madera y de Metal a todos, en dos grupos, porque un mueble puede llevar las dos). La entrega por partes de una asignación (que es
   de un proceso) solo ofrece las partes que llevan ese proceso y los muebles completos se cuentan con ellas: el Barniz
   de la puerta no espera al marco si el marco no lleva Barniz.
   **Asignar por partes** (migración `asignar_por_partes`, aplicada el 5 nov 2026; interruptor por mueble,
