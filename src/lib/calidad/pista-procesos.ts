@@ -3,7 +3,8 @@
 // retrabajo y los folios de cada una. Así se ve de qué proceso es cada entrega y qué ya se
 // aprobó, en vez de un total de piezas que suma procesos distintos. Solo pantalla.
 
-import { PROCESO_LABELS, PROCESOS, type Proceso } from "@/lib/produccion/asignaciones";
+import type { Proceso } from "@/lib/produccion/asignaciones";
+import { catalogoProcesos, nombreProceso } from "@/lib/produccion/procesos";
 import type { PasoRuta } from "@/lib/produccion/ruta";
 import { resumirLotes, type LoteCalidad } from "./lotes";
 
@@ -55,6 +56,11 @@ export interface PistaMueble {
 }
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+// Posición del proceso en el catálogo (Madera y luego Metal); uno desconocido, al final.
+const ordenDe = (proceso: Proceso) => {
+  const i = catalogoProcesos().findIndex((p) => p.clave === proceso);
+  return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+};
 const clave = (proceso: Proceso, vez: number) => `${proceso}:${vez}`;
 
 function esDeParte(l: Pick<LoteCalidad, "parte_id" | "entrega_parte">): boolean {
@@ -99,7 +105,7 @@ export function pistaDeProcesos(
   const sobrantes = lotes
     .map((l) => ({ proceso: l.proceso, vez: l.vez_paso ?? 1 }))
     .filter((x) => !vistos.has(clave(x.proceso, x.vez)))
-    .sort((a, b) => PROCESOS.indexOf(a.proceso) - PROCESOS.indexOf(b.proceso) || a.vez - b.vez);
+    .sort((a, b) => ordenDe(a.proceso) - ordenDe(b.proceso) || a.vez - b.vez);
   for (const x of sobrantes) agregar(x.proceso, x.vez);
 
   const veces = new Map<Proceso, number>();
@@ -175,7 +181,7 @@ export function pistaDeProcesos(
         : base.enRetrabajo > 0 || partesRetrabajo
           ? "en_retrabajo"
           : estadoDe(base, partesLimpias.length > 0);
-    const etiqueta = (veces.get(proceso) ?? 1) > 1 ? `${PROCESO_LABELS[proceso]} ${vez}` : PROCESO_LABELS[proceso];
+    const etiqueta = (veces.get(proceso) ?? 1) > 1 ? `${nombreProceso(proceso)} ${vez}` : nombreProceso(proceso);
     return {
       clave: k,
       proceso,

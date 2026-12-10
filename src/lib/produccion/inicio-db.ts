@@ -4,6 +4,8 @@ import { faltaPorAsignar, procesosDeMueble, type MuebleInicio, type TipoActivida
 import { cargarMueblesDePanel, listarLiberadosDePanel } from "./panel-db";
 import { partesParaEntrega } from "./entregas-partes";
 import type { MuebleDePanel } from "./panel";
+import { llevaLinea } from "./flujo-mueble";
+import { materialEsDeLinea, type Linea } from "./procesos";
 
 interface FilaPedido {
   id: string;
@@ -16,6 +18,7 @@ interface FilaPorLiberar {
   descripcion: string | null;
   cantidad_total: number | string | null;
   unidad: string | null;
+  tipo_material: string | null;
   pedido_versiones: {
     pedido_id: string;
     pedidos: { numero_pedido: string; orden_trabajo: string | null } | null;
@@ -24,15 +27,20 @@ interface FilaPorLiberar {
 
 // Todos los muebles padre vigentes para el inicio: los liberados con su estado en el flujo
 // (lo mismo que el panel de asignación) y los que siguen por liberar. Lee con la sesión de
-// quien consulta: RLS decide qué ve.
-export async function cargarMueblesInicio(supabase: SupabaseClient): Promise<MuebleInicio[]> {
-  const [liberados, porLiberar, creadoEn] = await Promise.all([
-    listarLiberadosDePanel(supabase).then((l) => cargarMueblesDePanel(supabase, l)),
+// quien consulta: RLS decide qué ve. Con `linea` (usuario de Madera o de Metal), solo los muebles
+// que le tocan: los liberados con pasos de su línea y los por liberar de su material.
+export async function cargarMueblesInicio(
+  supabase: SupabaseClient,
+  opciones: { linea?: Linea | null } = {}
+): Promise<MuebleInicio[]> {
+  const linea = opciones.linea ?? null;
+  const [todosLiberados, todosPorLiberar, creadoEn] = await Promise.all([
+    listarLiberadosDePanel(supabase).then((l) => cargarMueblesDePanel(supabase, l, { linea })),
     paginarTodo<FilaPorLiberar>(
       (desde, hasta) =>
         supabase
           .from("planeacion_items")
-          .select("id, modelo, descripcion, cantidad_total, unidad, pedido_versiones!inner ( pedido_id, pedidos!inner ( numero_pedido, orden_trabajo ) )")
+          .select("id, modelo, descripcion, cantidad_total, unidad, tipo_material, pedido_versiones!inner ( pedido_id, pedidos!inner ( numero_pedido, orden_trabajo ) )")
           .eq("tipo_registro", "MO")
           .eq("estado_liberacion", "pendiente")
           .is("eliminacion_solicitada_en", null)
@@ -48,6 +56,8 @@ export async function cargarMueblesInicio(supabase: SupabaseClient): Promise<Mue
     ),
     cargarFechasDePedidos(supabase),
   ]);
+  const liberados = todosLiberados.filter((m) => llevaLinea(m.flujo, linea));
+  const porLiberar = todosPorLiberar.filter((f) => materialEsDeLinea(f.tipo_material, linea));
 
   return [
     ...porLiberar.flatMap((f) =>

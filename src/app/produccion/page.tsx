@@ -20,6 +20,8 @@ import {
   type OtPendiente,
 } from "@/lib/produccion/inicio";
 import { cargarMueblesInicio } from "@/lib/produccion/inicio-db";
+import { procesoVisible } from "@/lib/produccion/procesos";
+import { catalogoDeLaPeticion } from "@/lib/produccion/procesos-db";
 import ActualizarSolo from "./actualizar-solo";
 import { MuestraAnillo } from "./anillo-estados";
 import TableroMarcas from "./tablero-marcas";
@@ -33,13 +35,17 @@ export default async function ProduccionInicioPage() {
   const supabase = await createClient();
   const hoy = hoyMexico();
   const generadoEn = new Date().toISOString();
-  const [muebles, { asignaciones, plazos, ots: otsDePm, marcas }, perfil, rechazos, enCalidad] = await Promise.all([
-    cargarMueblesInicio(supabase),
+  const [perfil] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
+  // Usuario de Madera o de Metal: solo lo de su línea. El desarrollador ve las dos.
+  const linea = perfil?.lineaProduccion ?? null;
+  const [muebles, bitacoraDb, rechazos, enCalidad] = await Promise.all([
+    cargarMueblesInicio(supabase, { linea }),
     cargarBitacora(supabase, hoy),
-    getPerfilActual(supabase),
     contarRechazosPorReasignar(supabase),
     cargarEnCalidad(supabase),
   ]);
+  const { plazos, ots: otsDePm, marcas } = bitacoraDb;
+  const asignaciones = bitacoraDb.asignaciones.filter((a) => procesoVisible(a.proceso, linea));
   const puedeEditar = puedeEditarProduccion(perfil);
 
   const marcasDeMuebles = await cargarMarcasDeMuebles(supabase, muebles.map((m) => m.id));

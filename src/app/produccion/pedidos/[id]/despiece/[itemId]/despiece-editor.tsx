@@ -8,7 +8,9 @@ import { avisar } from "@/components/avisos";
 import { formatoFechaHora } from "@/lib/resumen/entrega";
 import { enviarOGuardar, usuarioActualId } from "@/lib/offline/cola-navegador";
 import CampoSugerencias from "./campo-sugerencias";
-import { PROCESOS, PROCESO_LABELS, type Proceso } from "@/lib/produccion/asignaciones";
+import type { Proceso } from "@/lib/produccion/asignaciones";
+import { useLineaUsuario } from "@/components/catalogo-procesos";
+import { lineasVisibles, nombreProceso, procesosDeLineas } from "@/lib/produccion/procesos";
 import {
   MATERIALES_SUGERIDOS,
   UNIDADES_SUGERIDAS,
@@ -198,6 +200,8 @@ export default function DespieceEditor({
   );
   const [revisadas, setRevisadas] = useState<Set<number>>(new Set());
   const [entiendeCortada, setEntiendeCortada] = useState(false);
+  // "Pasa por": los procesos activos de la línea de quien ve (el desarrollador, los de las dos).
+  const procesos = procesosDeLineas(lineasVisibles(useLineaUsuario())).map((p) => p.clave);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicto, setConflicto] = useState(false);
@@ -355,7 +359,7 @@ export default function DespieceEditor({
         if (f.clave !== clave) return f;
         const omitidos = f.omitidos.includes(proceso)
           ? f.omitidos.filter((p) => p !== proceso)
-          : PROCESOS.filter((p) => p === proceso || f.omitidos.includes(p));
+          : [...f.omitidos, proceso];
         return { ...f, omitidos };
       })
     );
@@ -683,10 +687,10 @@ export default function DespieceEditor({
                 aria-label="Pasa por"
                 className="col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
               >
-                {PROCESOS.map((p) => {
+                {procesos.map((p) => {
                   const pasa = !f.omitidos.includes(p);
                   // Una parte debe pasar al menos por un proceso: el último marcado no se quita.
-                  const ultimo = pasa && f.omitidos.length === PROCESOS.length - 1;
+                  const ultimo = pasa && procesos.filter((x) => !f.omitidos.includes(x)).length === 1;
                   return (
                     // La casilla sigue ahí (teclado y lectores de pantalla); lo que se ve es el chip.
                     <label
@@ -718,7 +722,7 @@ export default function DespieceEditor({
                           <path d="m5 12.5 4.5 4.5L19 7.5" />
                         </svg>
                       )}
-                      {PROCESO_LABELS[p]}
+                      {nombreProceso(p)}
                     </label>
                   );
                 })}

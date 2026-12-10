@@ -14,6 +14,8 @@ import {
   type AreaMaquila,
 } from "@/lib/auth/roles";
 import AreasMaquilaSelector from "./areas-maquila-selector";
+import LineaSelector from "./linea-selector";
+import type { Linea } from "@/lib/produccion/procesos";
 import { ERROR_GENERICO, fetchJson } from "@/lib/http/fetch-json";
 import { avisar } from "@/components/avisos";
 
@@ -27,11 +29,14 @@ export default function CrearUsuarioForm() {
   // (el que se imprime en sus recibos).
   const [nombre, setNombre] = useState("");
   const [areasMaquila, setAreasMaquila] = useState<AreaMaquila[]>(["acabados"]);
+  // Solo en Producción: Madera o Metal (sin elegir no se crea).
+  const [lineaProduccion, setLineaProduccion] = useState<Linea | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [mensaje, setMensaje] = useState<{ tipo: "ok" | "error"; texto: string } | null>(null);
 
   const mostrarArea = requiereArea(rol);
   const mostrarContratista = requiereContratista(rol);
+  const mostrarLinea = mostrarArea && area === "produccion";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,6 +53,7 @@ export default function CrearUsuarioForm() {
         area: mostrarArea ? area : null,
         nombre,
         areasMaquila: mostrarContratista ? areasMaquila : null,
+        lineaProduccion: mostrarLinea ? lineaProduccion : null,
       }),
     });
 
@@ -61,6 +67,7 @@ export default function CrearUsuarioForm() {
     setPassword("");
     setNombre("");
     setAreasMaquila(["acabados"]);
+    setLineaProduccion(null);
     router.refresh();
   }
 
@@ -125,6 +132,15 @@ export default function CrearUsuarioForm() {
           </select>
         )}
       </div>
+      {mostrarLinea && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs font-medium text-gray-700">Línea de Producción</span>
+          <LineaSelector valor={lineaProduccion} onChange={setLineaProduccion} />
+          <p className="text-xs text-gray-500">
+            Solo verá los procesos, equipos y rutas de su línea. El de Metal ve además si Madera ya terminó.
+          </p>
+        </div>
+      )}
       {mostrarContratista && (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-gray-700">Área de maquila</span>
@@ -138,7 +154,8 @@ export default function CrearUsuarioForm() {
       )}
       <button
         type="submit"
-        disabled={enviando || (mostrarContratista && areasMaquila.length === 0)}
+        disabled={enviando || (mostrarContratista && areasMaquila.length === 0) || (mostrarLinea && !lineaProduccion)}
+        title={mostrarLinea && !lineaProduccion ? "Elige si es de Madera o de Metal" : undefined}
         className="min-h-11 w-fit rounded-lg bg-brand-500 px-6 text-base font-semibold text-on-brand transition-colors hover:bg-brand-400 disabled:opacity-50"
       >
         {enviando ? "Creando..." : "Crear usuario"}

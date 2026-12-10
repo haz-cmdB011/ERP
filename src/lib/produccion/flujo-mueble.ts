@@ -7,8 +7,18 @@
 // hace ya armado con sus partes (ensamblarlo es un Armado). Son independientes: agregar
 // un paso a una no lo agrega a las otras. Primero van las partes y después el mueble.
 
-import { esRetrabajo, PROCESO_LABELS, PROCESOS, type AsignacionResumen, type Proceso } from "./asignaciones";
-import { ORDEN_SUGERIDO as PROCESOS_EN_ORDEN, etiquetaPaso, rutaDeParte, rutaDelMueble, type PasoRuta } from "./ruta";
+import { esRetrabajo, type AsignacionResumen, type Proceso } from "./asignaciones";
+import { catalogoProcesos, lineaDeProceso, nombreProceso, type Linea } from "./procesos";
+import {
+  etiquetaPaso,
+  indiceAnteriorEnLinea,
+  pasosDeLinea,
+  rutaDeParte,
+  rutaDelMueble,
+  ultimosPorLinea,
+  type AplicaRuta,
+  type PasoRuta,
+} from "./ruta";
 import type { RutaGuardada } from "./rutas-db";
 
 export type EstadoProceso = "sin_asignar" | "en_proceso" | "terminado";
@@ -19,9 +29,9 @@ export interface MuebleFlujo {
   modelo: string | null;
   unidad: string | null;
   cantidad: number;
-  // Procesos que el mueble puede llevar (Electrificación y Superficie Sólida
-  // dependen de su descripción o la de sus componentes).
-  aplica: Record<Proceso, boolean>;
+  // Lo que decide su ruta sugerida (Electrificación y Superficie Sólida dependen de su
+  // descripción o la de sus componentes; Metal, de su material).
+  aplica: AplicaRuta;
   // La ruta del mueble completo: la guardada o, si aún no tiene, la sugerida (pasos con
   // id null). Con partes puede estar vacía.
   ruta: PasoRuta[];
@@ -43,7 +53,13 @@ export interface MuebleFlujo {
   conComponentes?: boolean;
   // Dónde se hace su despiece (null u omitido si la pantalla no lo sabe).
   despieceHref?: string | null;
+  // Solo cuando lo ve un usuario de Metal (filtrarFlujoPorLinea): cómo va Madera, sin sus pasos
+  // ("Madera: completada"), y los muebles que ya terminó. null u omitido: no se muestra.
+  otraLinea?: { linea: Linea; estado: EstadoLinea; entregado: number } | null;
 }
+
+// Cómo va una línea de la ruta de un mueble. "no_lleva": su ruta no tiene pasos de esa línea.
+export type EstadoLinea = EstadoProceso | "no_lleva";
 
 // Una parte del despiece, tal como sale de la base (sin su ruta).
 export interface ParteDespiece {
@@ -70,7 +86,7 @@ export interface ParteMueble extends ParteDespiece {
 // despiece (cargarPartes). Mismo criterio que asegurar_ruta_produccion.
 export function rutasDelFlujo(
   guardada: RutaGuardada | undefined,
-  aplica: Record<Proceso, boolean>,
+  aplica: AplicaRuta,
   partes: ParteDespiece[]
 ): { ruta: PasoRuta[]; partes: ParteMueble[] } {
   const conRuta = partes.map((p) => ({ ...p, ruta: rutaDeParte(guardada?.partes.get(p.id)) }));
@@ -198,11 +214,13 @@ export function avanceEnRuta(m: MuebleFlujo, indice: number, parte: ParteMueble 
   const entregado = suma(normales, "entregado");
   const disponible = Math.max(0, redondear(total - asignado));
 
-  // Lo que el paso anterior ya verificó: el anterior de la misma ruta; el primero del
-  // mueble completo, lo que alcanzan sus partes.
+  // Lo que el paso anterior ya verificó: el anterior de la misma ruta y de la misma línea
+  // (Madera y Metal avanzan cada una por su cuenta); el primero del mueble completo, lo que
+  // alcanzan sus partes.
+  const previo = indiceAnteriorEnLinea(rutaDe(m, parte), indice);
   const antes =
-    indice > 0
-      ? suma(normalesDelPaso(m, indice - 1, parte), "verificado")
+    previo >= 0
+      ? suma(normalesDelPaso(m, previo, parte), "verificado")
       : parte
         ? null
         : partesCompletas(m, "verificado");
@@ -296,8 +314,12 @@ export interface Encuadre {
 export function encuadreMueble(m: MuebleFlujo): Encuadre {
   const partes = partesConRuta(m);
   if (partes.length === 0) {
-    const ultimo = m.ruta.length - 1;
-    const completos = ultimo < 0 ? 0 : Math.min(m.cantidad, Math.floor(avancePaso(m, ultimo).entregado + 1e-9));
+    // El último paso de cada línea: el mueble está completo cuando lo están todas.
+    const ultimos = ultimosPorLinea(m.ruta);
+    const completos =
+      ultimos.length === 0
+        ? 0
+        : Math.min(m.cantidad, ...ultimos.map((u) => Math.floor(avancePaso(m, u).entregado + 1e-9)));
     return { completos, meta: completos, partes: [] };
   }
   const datos = partes.map((p) => {
@@ -344,6 +366,7 @@ export function opcionesDePasos(m: MuebleFlujo, parte: ParteMueble | null = null
   const conPartes = !parte && partesConRuta(m).length > 0;
   return ruta.map((p, i) => {
     const a = avanceEnRuta(m, i, parte);
+    const previo = indiceAnteriorEnLinea(ruta, i);
     return {
       indice: i,
       id: p.id,
@@ -351,7 +374,7 @@ export function opcionesDePasos(m: MuebleFlujo, parte: ParteMueble | null = null
       etiqueta: etiquetaPaso(ruta, i),
       disponible: a.disponible,
       listo: a.listo,
-      anterior: i > 0 ? etiquetaPaso(ruta, i - 1) : conPartes ? "Las partes" : null,
+      anterior: previo >= 0 ? etiquetaPaso(ruta, previo) : conPartes ? "Las partes" : null,
     };
   });
 }
@@ -407,15 +430,19 @@ export function pasoEnColumna(ruta: PasoRuta[], c: { proceso: Proceso; vez: numb
 }
 
 // Las columnas de un mueble: cada proceso y vez que lleva alguna de sus rutas, en el orden
-// sugerido (Armado, S.S., Barniz, Electrificación).
+// del catálogo (Madera: Armado, S.S., Barniz, Electrificación; luego Metal).
 export function columnasMueble(m: MuebleFlujo): ColumnaProceso[] {
   const rutas = [m.ruta, ...partesConRuta(m).map((p) => p.ruta)];
-  return PROCESOS_EN_ORDEN.flatMap((proceso) => {
+  const conocidos = catalogoProcesos().map((p) => p.clave);
+  // Un proceso de la ruta que no esté en el catálogo (no debería pasar) va al final.
+  const extra = [...new Set(rutas.flat().map((p) => p.proceso))].filter((p) => !conocidos.includes(p));
+  return [...conocidos, ...extra].flatMap((proceso) => {
     const veces = Math.max(0, ...rutas.map((r) => r.filter((p) => p.proceso === proceso).length));
+    const nombre = nombreProceso(proceso);
     return Array.from({ length: veces }, (_, i) => ({
       proceso,
       vez: i + 1,
-      etiqueta: veces > 1 ? `${PROCESO_LABELS[proceso]} ${i + 1}` : PROCESO_LABELS[proceso],
+      etiqueta: veces > 1 ? `${nombre} ${i + 1}` : nombre,
     }));
   });
 }
@@ -579,9 +606,9 @@ export function disponibleDe(m: MuebleFlujo): {
   disponible: Record<Proceso, number>;
   listo: Record<Proceso, number>;
 } {
-  const disponible = Object.fromEntries(PROCESOS.map((p) => [p, 0])) as Record<Proceso, number>;
+  const disponible: Record<Proceso, number> = Object.fromEntries(catalogoProcesos().map((p) => [p.clave, 0]));
   const listo = { ...disponible };
-  for (const p of PROCESOS) {
+  for (const p of new Set(m.ruta.map((x) => x.proceso))) {
     const i = m.ruta.findIndex((x, j) => x.proceso === p && avancePaso(m, j).disponible > 0);
     if (i < 0) continue;
     const a = avancePaso(m, i);
@@ -589,4 +616,47 @@ export function disponibleDe(m: MuebleFlujo): {
     listo[p] = a.listo;
   }
   return { disponible, listo };
+}
+
+// Cómo va una línea de la ruta del mueble completo: "no_lleva" si no tiene pasos de ella;
+// si no, terminada cuando todos sus pasos lo están.
+export function estadoLinea(m: MuebleFlujo, linea: Linea): EstadoLinea {
+  const indices = m.ruta.flatMap((p, i) => (lineaDeProceso(p.proceso) === linea ? [i] : []));
+  if (indices.length === 0) return "no_lleva";
+  const estados = indices.map((i) => avancePaso(m, i).estado);
+  if (estados.every((e) => e === "terminado")) return "terminado";
+  if (estados.every((e) => e === "sin_asignar")) return "sin_asignar";
+  return "en_proceso";
+}
+
+// Muebles que ya terminó una línea: lo entregado en su último paso (0 si no la lleva).
+export function entregadoLinea(m: MuebleFlujo, linea: Linea): number {
+  const ultimo = m.ruta.findLastIndex((p) => lineaDeProceso(p.proceso) === linea);
+  return ultimo < 0 ? 0 : Math.min(m.cantidad, avancePaso(m, ultimo).entregado);
+}
+
+// Lo que ve un usuario de una sola línea: solo los pasos y las asignaciones de su línea. Al de
+// Metal, además, cómo va Madera (otraLinea), sin sus pasos: así sabe si ya puede trabajar sin
+// confundirse con procesos ajenos. Madera no ve nada de Metal. Sin línea (desarrollador), todo.
+export function filtrarFlujoPorLinea(m: MuebleFlujo, linea: Linea | null | undefined): MuebleFlujo {
+  if (!linea) return m;
+  return {
+    ...m,
+    ruta: pasosDeLinea(m.ruta, linea),
+    asignaciones: m.asignaciones.filter((a) => lineaDeProceso(a.proceso) === linea),
+    partes: m.partes?.map((p) => ({ ...p, ruta: pasosDeLinea(p.ruta, linea) })),
+    otraLinea:
+      linea === "metal"
+        ? { linea: "madera", estado: estadoLinea(m, "madera"), entregado: entregadoLinea(m, "madera") }
+        : null,
+  };
+}
+
+// ¿Le toca algo a esta línea? Sus pasos en la ruta del mueble o en la de alguna parte.
+export function llevaLinea(m: MuebleFlujo, linea: Linea | null | undefined): boolean {
+  if (!linea) return true;
+  return (
+    m.ruta.some((p) => lineaDeProceso(p.proceso) === linea) ||
+    (m.partes ?? []).some((parte) => parte.ruta.some((p) => lineaDeProceso(p.proceso) === linea))
+  );
 }

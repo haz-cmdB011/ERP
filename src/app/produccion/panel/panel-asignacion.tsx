@@ -3,11 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import Chevron from "@/components/chevron";
-import {
-  PROCESOS,
-  type EncargadoEquipo,
-  type EquipoProduccion,
-} from "@/lib/produccion/asignaciones";
+import type { EncargadoEquipo, EquipoProduccion } from "@/lib/produccion/asignaciones";
 import { disponibleDe, seAsignaCompleto, type MuebleFlujo } from "@/lib/produccion/flujo-mueble";
 import type { EstadoMueble } from "@/lib/produccion/flujo-mueble";
 import type { GrupoOtPanel } from "@/lib/produccion/panel";
@@ -18,7 +14,7 @@ import { FilaMueble } from "@/app/produccion/pedidos/[id]/asignaciones/flujo-mue
 // Uno de antes que trabajaba por partes no entra: queda sin nada por asignar en el lote.
 function paraLote(m: MuebleFlujo): MuebleParaLote {
   const d = disponibleDe(m);
-  const vacio = Object.fromEntries(PROCESOS.map((p) => [p, 0])) as typeof d.disponible;
+  const vacio = Object.fromEntries(Object.keys(d.disponible).map((p) => [p, 0])) as typeof d.disponible;
   return {
     id: m.id,
     item_code: m.item_code,
@@ -28,7 +24,7 @@ function paraLote(m: MuebleFlujo): MuebleParaLote {
   };
 }
 
-const tieneTrabajo = (m: MuebleParaLote) => PROCESOS.some((p) => m.disponible[p] > 0);
+const tieneTrabajo = (m: MuebleParaLote) => Object.values(m.disponible).some((n) => n > 0);
 
 // El mueble abierto se guarda en la pestaña (sessionStorage) para recordarlo al volver de un PM. Si el
 // navegador no deja usarlo, se queda en memoria: el panel funciona igual, solo que no sobrevive a

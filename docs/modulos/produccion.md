@@ -52,6 +52,32 @@ es que el Armado con solo el modelo es el del mueble completo (el ensamble) y co
   veces lo lleva) (mínimo 1; `veces_proceso_ruta`, migraciones `recibos_procesos_repetidos` y `rutas_por_parte`). Componentes y Electrificación siguen 1×. Lo usan el control al
   guardar el renglón, el campo Modelo de la captura y "PM contra cobrado" (`cantidad_pm_acabados/armado`).
 
+## Líneas Madera y Metal
+
+Migración `lineas_madera_metal` (**escrita, todavía sin aplicar**: se aplica con respaldo justo antes de fusionar).
+
+- **Catálogo de procesos** (`procesos_produccion`): cada proceso es de una línea. Los 4 de siempre (Armado,
+  Superficie Sólida, Barniz, Electrificación) son de Madera con `es_base`; los de Metal se dan de alta desde la app
+  en **Equipos → Procesos** (RPC `guardar_proceso_produccion`), no en el código. Un proceso no se borra: se desactiva.
+  En el código, `src/lib/produccion/procesos.ts` guarda el catálogo (servidor: `catalogoDeLaPeticion`; navegador:
+  `<CatalogoProcesos>` en los layouts de Producción, Calidad, Planeación y en `/q`). Sin la tabla quedan los 4 de base.
+- **Usuarios**: `perfiles.linea_produccion` (madera/metal) la llevan el administrador y el trabajador de Producción
+  (se elige en Administración → Usuarios). El desarrollador no tiene línea y ve las dos.
+- **Equipos**: `equipos_produccion.linea`; un equipo solo hace procesos de su línea (trigger).
+- **Ruta en dos carriles**: la ruta del mueble es una lista, pero cada paso es de la línea de su proceso. El paso
+  anterior de un paso es el anterior **de su misma línea** (Metal no espera a Barniz). La revisión final espera el
+  último paso de cada línea. Se guarda Madera primero y Metal después.
+- **Ruta sugerida**: Madera como siempre, salvo un mueble solo METAL (si ya hay procesos de Metal); METAL e HÍBRIDO
+  agregan los procesos activos de Metal.
+- **Quién ve qué**: inicio, panel, carrito, asignaciones del PM, QR, equipos y exportar Excel muestran solo la línea
+  del usuario (`filtrarFlujoPorLinea`, `llevaLinea`). El de Metal ve además "Madera: completada / en proceso". Madera
+  no ve nada de Metal. **La lectura en la base sigue siendo `is_staff()`**: el filtro de lo que se ve está en la app;
+  lo que se **escribe** (asignar, entregar, rutas, equipos, procesos) lo revisa la base con `puede_operar_linea`.
+- **Guardar la ruta**: `guardar_ruta_produccion` recibe `p_linea`; un usuario con línea solo reemplaza la suya y la
+  otra se conserva (la primera vez se siembra con la sugerida). Máximo 12 pasos por línea.
+- **Cobro**: los procesos de Metal no se cobran (ver `docs/modulos/estimaciones.md`).
+- Para deshacer la migración, la lista está comentada al final de su archivo.
+
 ## Inicio de Producción
 
 `/produccion` es el panel de inicio del área (la lista de O.T./PM pasó a `/produccion/pedidos`):

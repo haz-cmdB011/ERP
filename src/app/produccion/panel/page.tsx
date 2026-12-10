@@ -26,6 +26,8 @@ import {
   type FiltroPanel,
 } from "@/lib/produccion/panel";
 import { cargarMueblesDePanel, listarLiberadosDePanel } from "@/lib/produccion/panel-db";
+import { llevaLinea } from "@/lib/produccion/flujo-mueble";
+import { catalogoDeLaPeticion } from "@/lib/produccion/procesos-db";
 import DetalleAsignacion from "@/app/produccion/asignaciones/detalle-asignacion";
 import BuscadorPanel from "./buscador-panel";
 import PanelAsignacion from "./panel-asignacion";
@@ -67,7 +69,9 @@ export default async function PanelAsignacionPage({
   const q = (uno(params.q) ?? "").trim().slice(0, 100);
 
   const supabase = await createClient();
-  const perfil = await getPerfilActual(supabase);
+  const [perfil] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
+  // Usuario de Madera o de Metal: solo los muebles, pasos y equipos de su línea.
+  const linea = perfil?.lineaProduccion ?? null;
   const puedeEditar = puedeEditarProduccion(perfil);
   const puedeAnular = puedeAdministrarProduccion(perfil);
 
@@ -76,10 +80,10 @@ export default async function PanelAsignacionPage({
   const [listados, equipos, encargados] = await Promise.all([
     listarLiberadosDePanel(supabase, { ids: ids.length > 0 ? ids : null, lote }),
     leer(
-      supabase
-        .from("equipos_produccion")
-        .select("id, nombre, encargado, es_planta, procesos, activo")
-        .eq("activo", true)
+      (linea
+        ? supabase.from("equipos_produccion").select("*").eq("activo", true).eq("linea", linea)
+        : supabase.from("equipos_produccion").select("*").eq("activo", true)
+      )
         .order("es_planta", { ascending: false })
         .order("nombre")
         .returns<EquipoProduccion[]>(),
@@ -96,10 +100,13 @@ export default async function PanelAsignacionPage({
   ]);
 
   // Los contadores de cada filtro respetan la búsqueda y la O.T., no el estado elegido.
-  const delBuscador = await cargarMueblesDePanel(
-    supabase,
-    listados.filter((m) => (!ot || m.ot === ot) && coincideTexto(m.texto, q))
-  );
+  const delBuscador = (
+    await cargarMueblesDePanel(
+      supabase,
+      listados.filter((m) => (!ot || m.ot === ot) && coincideTexto(m.texto, q)),
+      { linea }
+    )
+  ).filter((m) => llevaLinea(m.flujo, linea));
   const conteos = conteosPanel(delBuscador);
   const coinciden = delBuscador.filter((m) => pasaFiltro(m.estado, filtro));
   // Solo se pintan (y se les piden entregas, miniaturas y detalles) los primeros `limite`.

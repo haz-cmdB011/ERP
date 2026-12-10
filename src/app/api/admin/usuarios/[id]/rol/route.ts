@@ -4,7 +4,9 @@ import { createClient } from "@/lib/supabase/server";
 import {
   ROLES_VALIDOS,
   derivarArea,
+  derivarLineaProduccion,
   normalizarAreasMaquila,
+  requiereLineaProduccion,
   requiereArea,
   requiereContratista,
 } from "@/lib/auth/roles";
@@ -28,6 +30,7 @@ export async function PATCH(
   const nombre = typeof nombreEnviado === "string" ? nombreEnviado.trim() : "";
   const contratista = nombre;
   const areasMaquila = normalizarAreasMaquila(body?.areasMaquila);
+  const lineaProduccion = derivarLineaProduccion(rol, areaEnviada, body?.lineaProduccion);
 
   if (!ROLES_VALIDOS.includes(rol)) {
     return NextResponse.json({ error: "Rol inválido." }, { status: 400 });
@@ -35,6 +38,13 @@ export async function PATCH(
   if (requiereArea(rol) && !derivarArea(rol, areaEnviada)) {
     return NextResponse.json(
       { error: "Este rol requiere elegir un área válida." },
+      { status: 400 }
+    );
+  }
+
+  if (requiereLineaProduccion(rol, areaEnviada) && !lineaProduccion) {
+    return NextResponse.json(
+      { error: "Elige si es de Madera o de Metal: en Producción cada quien ve solo su línea." },
       { status: 400 }
     );
   }
@@ -64,6 +74,7 @@ export async function PATCH(
       nombre_completo: nombre || null,
       contratista: requiereContratista(rol) ? contratista : null,
       areas_maquila: requiereContratista(rol) ? areasMaquila : null,
+      linea_produccion: lineaProduccion,
     })
     .eq("id", id);
 

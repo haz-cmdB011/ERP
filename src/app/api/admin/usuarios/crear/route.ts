@@ -6,7 +6,9 @@ import { contrasenaFiltrada, MENSAJE_CONTRASENA_FILTRADA } from "@/lib/auth/cont
 import {
   ROLES_VALIDOS,
   derivarArea,
+  derivarLineaProduccion,
   normalizarAreasMaquila,
+  requiereLineaProduccion,
   requiereArea,
   requiereContratista,
 } from "@/lib/auth/roles";
@@ -32,6 +34,7 @@ export async function POST(request: Request) {
   const nombre = typeof nombreEnviado === "string" ? nombreEnviado.trim() : "";
   const contratista = nombre;
   const areasMaquila = normalizarAreasMaquila(body?.areasMaquila);
+  const lineaProduccion = derivarLineaProduccion(rol, areaEnviada, body?.lineaProduccion);
 
   if (!email || !email.includes("@")) {
     return NextResponse.json({ error: "Email inválido." }, { status: 400 });
@@ -51,6 +54,13 @@ export async function POST(request: Request) {
   if (requiereArea(rol) && !derivarArea(rol, areaEnviada)) {
     return NextResponse.json(
       { error: "Este rol requiere elegir un área válida." },
+      { status: 400 }
+    );
+  }
+
+  if (requiereLineaProduccion(rol, areaEnviada) && !lineaProduccion) {
+    return NextResponse.json(
+      { error: "Elige si es de Madera o de Metal: en Producción cada quien ve solo su línea." },
       { status: 400 }
     );
   }
@@ -96,6 +106,7 @@ export async function POST(request: Request) {
       nombre_completo: nombre || null,
       contratista: requiereContratista(rol) ? contratista : null,
       areas_maquila: requiereContratista(rol) ? areasMaquila : null,
+      linea_produccion: lineaProduccion,
     })
     .eq("id", creado.user.id);
 
