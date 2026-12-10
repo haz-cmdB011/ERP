@@ -54,7 +54,7 @@ es que el Armado con solo el modelo es el del mueble completo (el ensamble) y co
 
 ## Líneas Madera y Metal
 
-Migración `lineas_madera_metal` (**escrita, todavía sin aplicar**: se aplica con respaldo justo antes de fusionar).
+Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-10, antes de fusionar, para probar Metal).
 
 - **Catálogo de procesos** (`procesos_produccion`): cada proceso es de una línea. Los 4 de siempre (Armado,
   Superficie Sólida, Barniz, Electrificación) son de Madera con `es_base`; los de Metal se dan de alta desde la app
