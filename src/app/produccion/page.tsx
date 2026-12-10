@@ -25,6 +25,7 @@ import { catalogoDeLaPeticion } from "@/lib/produccion/procesos-db";
 import ActualizarSolo from "./actualizar-solo";
 import { MuestraAnillo } from "./anillo-estados";
 import TableroMarcas from "./tablero-marcas";
+import VerMasOts from "./ver-mas-ots";
 
 // O.T. con pendientes a la vista (las más recientes); las demás se despliegan.
 const OTS_A_LA_VISTA = 4;
@@ -117,23 +118,14 @@ export default async function ProduccionInicioPage() {
         {ots.slice(0, OTS_A_LA_VISTA).map((o) => (
           <FilaOt key={o.ot} o={o} />
         ))}
-        {/* Las demás, plegadas: se abren con el botón y se vuelven a cerrar. */}
+        {/* Las demás, plegadas: se abren arriba del botón, que baja al final, y se vuelven a cerrar. */}
         {ots.length > OTS_A_LA_VISTA && (
           <li>
-            <details className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-center gap-1.5 px-5 py-3 text-sm text-slate-500 transition-colors hover:text-slate-900 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 [&::-webkit-details-marker]:hidden">
-                <span className="group-open:hidden">Ver más</span>
-                <span className="hidden group-open:inline">Ver menos</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </summary>
-              <ul className="divide-y divide-slate-100 border-t border-slate-100">
-                {ots.slice(OTS_A_LA_VISTA).map((o) => (
-                  <FilaOt key={o.ot} o={o} />
-                ))}
-              </ul>
-            </details>
+            <VerMasOts>
+              {ots.slice(OTS_A_LA_VISTA).map((o) => (
+                <FilaOt key={o.ot} o={o} />
+              ))}
+            </VerMasOts>
           </li>
         )}
       </Seccion>
