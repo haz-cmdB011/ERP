@@ -178,24 +178,25 @@ export default function ProcesosEditor({
                         >
                           Editar
                         </button>
-                        {!p.es_base && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setErrorEliminar(null);
-                              setAEliminar(p);
-                            }}
-                            disabled={enviando || enUso.includes(p.clave)}
-                            title={
-                              enUso.includes(p.clave)
+                        {/* Los 4 de siempre lo muestran apagado: el código depende de ellos (cobro, ruta sugerida). */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorEliminar(null);
+                            setAEliminar(p);
+                          }}
+                          disabled={enviando || p.es_base || enUso.includes(p.clave)}
+                          title={
+                            p.es_base
+                              ? "Es de los procesos de siempre: no se elimina (de él dependen el cobro y la ruta sugerida)."
+                              : enUso.includes(p.clave)
                                 ? "Ya se usó en una ruta, equipo o asignación: no se elimina. Desactívalo en Editar."
                                 : undefined
-                            }
-                            className="rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Eliminar
-                          </button>
-                        )}
+                          }
+                          className="rounded-md border border-rose-200 bg-white px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Eliminar
+                        </button>
                       </span>
                     )}
                   </li>
