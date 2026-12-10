@@ -74,7 +74,7 @@ Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-
   no ve nada de Metal. **La lectura en la base sigue siendo `is_staff()`**: el filtro de lo que se ve está en la app;
   lo que se **escribe** (asignar, entregar, rutas, equipos, procesos) lo revisa la base con `puede_operar_linea`.
 - **Guardar la ruta**: `guardar_ruta_produccion` recibe `p_linea`; un usuario con línea solo reemplaza la suya y la
-  otra se conserva (la primera vez se siembra con la sugerida). Máximo 12 pasos por línea.
+  otra se conserva (la primera vez que alguien con línea guarda la ruta, la otra línea arranca con su ruta sugerida: migración `20261210151546_ruta_siembra_otra_linea`). Máximo 12 pasos por línea.
 - **Cobro**: los procesos de Metal no se cobran (ver `docs/modulos/estimaciones.md`).
 - Para deshacer la migración, la lista está comentada al final de su archivo.
 
