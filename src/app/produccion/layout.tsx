@@ -70,6 +70,9 @@ export default async function ProduccionLayout({
         <SubnavLink href="/produccion/rechazos" icono="retrabajo">
           Rechazos de Calidad
         </SubnavLink>
+        <SubnavLink href="/produccion/procesos" icono="procesos">
+          Procesos
+        </SubnavLink>
         <SubnavLink href="/produccion/equipos" icono="equipos">
           Equipos
         </SubnavLink>

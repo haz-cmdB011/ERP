@@ -169,7 +169,7 @@ export default function EquiposEditor({
             {sinProcesos ? (
               <p className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-sm text-slate-600">
                 Aún no hay procesos de {LINEA_LABELS[linea]}. Dalos de alta en{" "}
-                <Link href="/produccion/equipos/procesos" className="font-medium text-sky-700 hover:underline">
+                <Link href="/produccion/procesos" className="font-medium text-sky-700 hover:underline">
                   Procesos
                 </Link>{" "}
                 para crear sus equipos.

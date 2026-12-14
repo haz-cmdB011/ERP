@@ -1,7 +1,7 @@
 // Catálogo de procesos de Producción (migración lineas_madera_metal). Cada proceso es de una
 // línea: Madera o Metal. Los 4 de siempre (Armado, Superficie Sólida, Barniz y Electrificación)
 // son de Madera y no cambian de clave; los demás se dan de alta desde la app
-// (/produccion/equipos/procesos, RPC guardar_proceso_produccion).
+// (pestaña /produccion/procesos, RPC guardar_proceso_produccion).
 //
 // El catálogo es el mismo para todos, así que vive aquí como registro del módulo: el servidor lo
 // carga al armar la página (cargarCatalogoProcesos) y el navegador lo recibe del layout

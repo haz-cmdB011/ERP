@@ -13,7 +13,7 @@ import Modal, {
   estiloBotonSecundario,
   estiloCampo,
   estiloEtiqueta,
-} from "../../asignaciones/modal";
+} from "../asignaciones/modal";
 
 interface Borrador {
   clave: string | null;

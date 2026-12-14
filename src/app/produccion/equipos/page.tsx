@@ -42,12 +42,6 @@ export default async function EquiposPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Link
-            href="/produccion/equipos/procesos"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-brand-50"
-          >
-            Procesos
-          </Link>
-          <Link
             href="/produccion/equipos/calidad"
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-brand-50"
           >

@@ -58,7 +58,7 @@ Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-
 
 - **Catálogo de procesos** (`procesos_produccion`): cada proceso es de una línea. Los 4 de siempre (Armado,
   Superficie Sólida, Barniz, Electrificación) son de Madera con `es_base`; los de Metal se dan de alta desde la app
-  en **Equipos → Procesos** (RPC `guardar_proceso_produccion`), no en el código. Uno que ya se usó (ruta, asignación, equipo o despiece) no se borra: se desactiva. Uno que nunca se usó se puede eliminar (RPC `eliminar_proceso_produccion`, migración `20261210150205`; la auditoría usa el `id` del proceso desde `20261210143707`).
+  en la pestaña **Procesos** de Producción (`/produccion/procesos`, con apartados Madera y Metal; la dirección vieja `/produccion/equipos/procesos` redirige ahí; RPC `guardar_proceso_produccion`), no en el código. Uno que ya se usó (ruta, asignación, equipo o despiece) no se borra: se desactiva. Uno que nunca se usó se puede eliminar (RPC `eliminar_proceso_produccion`, migración `20261210150205`; la auditoría usa el `id` del proceso desde `20261210143707`).
   En el código, `src/lib/produccion/procesos.ts` guarda el catálogo (servidor: `catalogoDeLaPeticion`; navegador:
   `<CatalogoProcesos>` en los layouts de Producción, Calidad, Planeación y en `/q`). Sin la tabla quedan los 4 de base.
 - **Usuarios**: `perfiles.linea_produccion` (madera/metal) la llevan el administrador y el trabajador de Producción

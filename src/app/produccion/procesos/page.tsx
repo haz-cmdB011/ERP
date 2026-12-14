@@ -7,8 +7,9 @@ import ProcesosEditor from "./procesos-editor";
 
 export const metadata: Metadata = { title: "Procesos" };
 
-// Los procesos de cada línea (Madera y Metal): los que se eligen en las rutas y en los equipos.
-// Se dan de alta aquí, no en el código (migración lineas_madera_metal).
+// Pestaña Procesos de Producción: los procesos de cada línea (Madera y Metal), los que se eligen en las rutas y
+// en los equipos. Se dan de alta aquí, no en el código (migración lineas_madera_metal). Antes vivía en
+// /produccion/equipos/procesos, que redirige aquí (next.config.ts).
 export default async function ProcesosPage() {
   const supabase = await createClient();
   const [perfil, catalogo] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
@@ -49,7 +50,7 @@ export default async function ProcesosPage() {
           href="/produccion/equipos"
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 transition-colors hover:bg-brand-50"
         >
-          Volver a Equipos
+          Ir a Equipos
         </Link>
       </div>
       <ProcesosEditor
