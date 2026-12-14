@@ -21,6 +21,7 @@ import Modal, {
   estiloEtiqueta,
 } from "./modal";
 import CampoEncargado from "./campo-encargado";
+import CrearEquipoRapido from "./crear-equipo-rapido";
 
 export interface MuebleParaLote {
   id: string;
@@ -50,7 +51,7 @@ const MOTIVO_DESHACER = "Deshecha por quien la creó (asignación en lote).";
 // asignaciones recién creadas.
 export default function AsignarLote({
   muebles,
-  equipos,
+  equipos: equiposServidor,
   encargados,
   etiqueta = "Asignar varios a un equipo",
   discreto = false,
@@ -68,6 +69,12 @@ export default function AsignarLote({
   alTerminar?: (idsAsignados: string[]) => void;
 }) {
   const router = useRouter();
+  // Los equipos creados ahí mismo (CrearEquipoRapido) se suman hasta que la página recarga con ellos.
+  const [creados, setCreados] = useState<EquipoProduccion[]>([]);
+  const equipos = useMemo(
+    () => [...equiposServidor, ...creados.filter((c) => !equiposServidor.some((e) => e.id === c.id))],
+    [equiposServidor, creados]
+  );
   const [abierto, setAbierto] = useState(false);
   const [proceso, setProceso] = useState<Proceso>("armado");
   const [equipoId, setEquipoId] = useState("");
@@ -263,6 +270,17 @@ export default function AsignarLote({
                 ))}
               </select>
             </label>
+            <CrearEquipoRapido
+              key={proceso}
+              proceso={proceso}
+              hayEquipos={equiposDelProceso.length > 0}
+              disabled={enviando}
+              alCrear={(nuevo) => {
+                setCreados((l) => [...l, nuevo]);
+                setEquipoId(nuevo.id);
+                router.refresh();
+              }}
+            />
 
             <CampoEncargado
               valor={encargado}
