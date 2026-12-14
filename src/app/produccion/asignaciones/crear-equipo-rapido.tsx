@@ -8,7 +8,7 @@ import { LINEA_LABELS, lineaDeProceso, nombreProceso } from "@/lib/produccion/pr
 import { estiloCampo } from "./modal";
 
 // Crea un equipo ahí mismo, al asignar, cuando no hay (o falta) uno del proceso: queda con ese proceso y la
-// línea del proceso, activo, y se elige solo. El resto (encargado, más procesos) se ajusta después en Equipos.
+// línea del proceso, activo, y se elige solo. Empieza como Maquilador, igual que en Equipos. El resto (encargado, más procesos) se ajusta después en Equipos.
 // Va dentro del <form> del modal: por eso no es un <form> propio y su campo no lleva `required` (frenaría
 // "Asignar"); el nombre vacío se revisa aquí. La base decide quién puede crearlo (is_produccion y su línea).
 export default function CrearEquipoRapido({
@@ -25,7 +25,7 @@ export default function CrearEquipoRapido({
 }) {
   const [abierto, setAbierto] = useState(false);
   const [nombre, setNombre] = useState("");
-  const [esPlanta, setEsPlanta] = useState(true);
+  const [esPlanta, setEsPlanta] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const linea = lineaDeProceso(proceso);
@@ -33,7 +33,7 @@ export default function CrearEquipoRapido({
 
   function abrir() {
     setNombre("");
-    setEsPlanta(true);
+    setEsPlanta(false);
     setError(null);
     setAbierto(true);
   }
