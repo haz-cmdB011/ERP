@@ -4,6 +4,7 @@ import { getPerfilActual, puedeEditarProduccion } from "@/lib/auth/get-perfil";
 import { cargarDatosCarrito } from "@/lib/produccion/carrito-db";
 import { MAX_ITEMS_CARRITO } from "@/lib/produccion/carrito";
 import type { EncargadoEquipo, EquipoProduccion } from "@/lib/produccion/asignaciones";
+import { leerCatalogoProcesos } from "@/lib/produccion/procesos-db";
 
 export const runtime = "nodejs";
 
@@ -35,15 +36,19 @@ export async function POST(request: Request) {
 
   try {
     const perfil = await getPerfilActual(supabase);
+    const linea = perfil?.lineaProduccion ?? null;
+    await leerCatalogoProcesos(supabase);
+    let consultaEquipos = supabase
+      .from("equipos_produccion")
+      .select("*")
+      .eq("activo", true)
+      .order("es_planta", { ascending: false })
+      .order("nombre");
+    // Cada quien asigna a los equipos de su línea (Madera o Metal).
+    if (linea) consultaEquipos = consultaEquipos.eq("linea", linea);
     const [datos, equipos, encargados] = await Promise.all([
-      cargarDatosCarrito(supabase, itemIds),
-      supabase
-        .from("equipos_produccion")
-        .select("id, nombre, encargado, es_planta, procesos, activo")
-        .eq("activo", true)
-        .order("es_planta", { ascending: false })
-        .order("nombre")
-        .returns<EquipoProduccion[]>(),
+      cargarDatosCarrito(supabase, itemIds, { linea }),
+      consultaEquipos.returns<EquipoProduccion[]>(),
       supabase
         .from("encargados_equipo_produccion")
         .select("equipo_id, nombre")

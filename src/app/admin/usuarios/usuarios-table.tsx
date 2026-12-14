@@ -14,6 +14,8 @@ import {
   type AreaMaquila,
 } from "@/lib/auth/roles";
 import AreasMaquilaSelector from "./areas-maquila-selector";
+import LineaSelector from "./linea-selector";
+import type { Linea } from "@/lib/produccion/procesos";
 import { ESTILO_ROL } from "./estilo-rol";
 import { ERROR_GENERICO, fetchJson } from "@/lib/http/fetch-json";
 import { avisar } from "@/components/avisos";
@@ -121,11 +123,13 @@ function FilaUsuario({ usuario, esYo }: { usuario: PerfilRow; esYo: boolean }) {
   const [areasMaquila, setAreasMaquila] = useState<AreaMaquila[]>(
     usuario.areas_maquila ?? ["acabados"]
   );
+  const [lineaProduccion, setLineaProduccion] = useState<Linea | null>(usuario.linea_produccion ?? null);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const mostrarArea = requiereArea(rol);
   const esMaquila = requiereContratista(rol);
+  const mostrarLinea = mostrarArea && area === "produccion";
 
   async function guardar() {
     setGuardando(true);
@@ -138,6 +142,7 @@ function FilaUsuario({ usuario, esYo }: { usuario: PerfilRow; esYo: boolean }) {
         rol,
         area: mostrarArea ? area : null,
         areasMaquila: esMaquila ? areasMaquila : null,
+        lineaProduccion: mostrarLinea ? lineaProduccion : null,
       }),
     });
     setGuardando(false);
@@ -152,7 +157,8 @@ function FilaUsuario({ usuario, esYo }: { usuario: PerfilRow; esYo: boolean }) {
     nombre.trim() !== nombreDe(usuario) ||
     rol !== usuario.rol ||
     (mostrarArea && area !== usuario.area) ||
-    (esMaquila && areasMaquila.join(",") !== (usuario.areas_maquila ?? []).join(","));
+    (esMaquila && areasMaquila.join(",") !== (usuario.areas_maquila ?? []).join(",")) ||
+    (mostrarLinea && lineaProduccion !== (usuario.linea_produccion ?? null));
 
   return (
     <tr className={`border-t border-slate-100 align-top transition-colors ${ESTILO_ROL[rol].fila}`}>
@@ -195,18 +201,22 @@ function FilaUsuario({ usuario, esYo }: { usuario: PerfilRow; esYo: boolean }) {
       </td>
       <td className="py-3 pr-4">
         {mostrarArea ? (
-          <select
-            value={area}
-            onChange={(e) => setArea(e.target.value as AreaValida)}
-            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-            disabled={esYo}
-          >
-            {AREAS_VALIDAS.map((a) => (
-              <option key={a} value={a}>
-                {AREA_LABELS[a]}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-col gap-1">
+            <select
+              value={area}
+              onChange={(e) => setArea(e.target.value as AreaValida)}
+              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+              disabled={esYo}
+            >
+              {AREAS_VALIDAS.map((a) => (
+                <option key={a} value={a}>
+                  {AREA_LABELS[a]}
+                </option>
+              ))}
+            </select>
+            {/* En Producción, la línea: cada quien ve solo Madera o solo Metal. */}
+            {mostrarLinea && <LineaSelector valor={lineaProduccion} onChange={setLineaProduccion} disabled={esYo} />}
+          </div>
         ) : esMaquila ? (
           <div className="flex flex-col gap-1">
             <span className="text-xs text-slate-500">Estimaciones</span>
@@ -225,7 +235,9 @@ function FilaUsuario({ usuario, esYo }: { usuario: PerfilRow; esYo: boolean }) {
           <button
             onClick={guardar}
             disabled={
-              guardando || (esMaquila && (areasMaquila.length === 0 || !nombre.trim()))
+              guardando ||
+              (esMaquila && (areasMaquila.length === 0 || !nombre.trim())) ||
+              (mostrarLinea && !lineaProduccion)
             }
             className="rounded-lg bg-brand-500 px-3 py-1.5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-400 disabled:opacity-50"
           >

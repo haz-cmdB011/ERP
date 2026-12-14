@@ -14,7 +14,6 @@ import {
   type AsignacionResumen,
   type EncargadoEquipo,
   type EquipoProduccion,
-  type Proceso,
 } from "@/lib/produccion/asignaciones";
 import { entregasPorAsignacion, type EntregaConFoto } from "@/lib/produccion/consultar-asignaciones";
 import AsignarLote, { type MuebleParaLote } from "@/app/produccion/asignaciones/asignar-lote";
@@ -22,9 +21,17 @@ import DetalleAsignacion, {
   EstadoAsignacionBadge,
 } from "@/app/produccion/asignaciones/detalle-asignacion";
 
-import { admiteElectrificacion } from "@/lib/produccion/electrificacion";
-import { admiteSuperficieSolida } from "@/lib/produccion/superficie-solida";
-import { disponibleDe, rutasDelFlujo, seAsignaCompleto, type MuebleFlujo } from "@/lib/produccion/flujo-mueble";
+import {
+  disponibleDe,
+  filtrarFlujoPorLinea,
+  llevaLinea,
+  rutasDelFlujo,
+  seAsignaCompleto,
+  type MuebleFlujo,
+} from "@/lib/produccion/flujo-mueble";
+import { aplicaDeMueble } from "@/lib/produccion/ruta";
+import { procesoVisible } from "@/lib/produccion/procesos";
+import { catalogoDeLaPeticion } from "@/lib/produccion/procesos-db";
 import { cargarRutas } from "@/lib/produccion/rutas-db";
 import { cargarPartes } from "@/lib/produccion/partes-db";
 import { entregasPorParte, partesParaEntrega } from "@/lib/produccion/entregas-partes";
@@ -47,6 +54,7 @@ interface MuebleRow {
   descripcion: string | null;
   cantidad_total: number;
   unidad: string | null;
+  tipo_material: string | null;
   estado_liberacion: string;
   eliminacion_solicitada_en: string | null;
   estado_revision: string | null;
@@ -62,7 +70,9 @@ export default async function AsignacionesPedidoPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const perfil = await getPerfilActual(supabase);
+  const [perfil] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
+  // Usuario de Madera o de Metal: solo los pasos, asignaciones y equipos de su línea.
+  const linea = perfil?.lineaProduccion ?? null;
   const puedeEditar = puedeEditarProduccion(perfil);
   const puedeAnular = puedeAdministrarProduccion(perfil);
 
@@ -98,7 +108,7 @@ export default async function AsignacionesPedidoPage({
           supabase
             .from("planeacion_items")
             .select(
-              "id, item_code, modelo, descripcion, cantidad_total, unidad, estado_liberacion, eliminacion_solicitada_en, estado_revision"
+              "id, item_code, modelo, descripcion, cantidad_total, unidad, tipo_material, estado_liberacion, eliminacion_solicitada_en, estado_revision"
             )
             .eq("pedido_version_id", version.id)
             .eq("tipo_registro", "MO")
@@ -118,10 +128,10 @@ export default async function AsignacionesPedidoPage({
       "asignaciones_produccion_resumen"
     ),
     leer(
-      supabase
-        .from("equipos_produccion")
-        .select("id, nombre, encargado, es_planta, procesos, activo")
-        .eq("activo", true)
+      (linea
+        ? supabase.from("equipos_produccion").select("*").eq("activo", true).eq("linea", linea)
+        : supabase.from("equipos_produccion").select("*").eq("activo", true)
+      )
         .order("es_planta", { ascending: false })
         .order("nombre")
         .returns<EquipoProduccion[]>(),
@@ -169,7 +179,7 @@ export default async function AsignacionesPedidoPage({
   const sinLiberar = vigentes.length - liberados.length;
   const idsLiberados = new Set(liberados.map((m) => m.id));
 
-  const todas = asignaciones ?? [];
+  const todas = (asignaciones ?? []).filter((a) => procesoVisible(a.proceso, linea));
   const [entregas, rutas, finalActiva, partes] = await Promise.all([
     entregasPorAsignacion(
       supabase,
@@ -197,20 +207,11 @@ export default async function AsignacionesPedidoPage({
 
   const pedidoCancelado = !!pedido.cancelado_en;
 
-  // Electrificación y Superficie Sólida solo si el mueble o sus componentes las llevan.
-  const aplicaA = (m: MuebleRow): Record<Proceso, boolean> => {
-    const hijos = descripcionesHijos.get(m.id);
-    return {
-      armado: true,
-      barniz: true,
-      electrificacion: admiteElectrificacion(m.descripcion, hijos),
-      superficie_solida: admiteSuperficieSolida(m.descripcion, hijos),
-    };
-  };
-
   // Cada mueble con su ruta y la de cada parte: las guardadas o, si aún no tienen, las sugeridas.
-  const flujo: MuebleFlujo[] = liberados.map((m) => {
-    const aplica = aplicaA(m);
+  // Electrificación y Superficie Sólida solo si el mueble o sus componentes las llevan; Metal, si
+  // es de METAL o HÍBRIDO. Con línea, solo lo suyo y los muebles que la llevan.
+  const flujoCompleto: MuebleFlujo[] = liberados.map((m) => {
+    const aplica = aplicaDeMueble(m.descripcion, descripcionesHijos.get(m.id), m.tipo_material);
     const r = rutasDelFlujo(rutas.get(m.id), aplica, partes.get(m.id) ?? []);
     return {
       id: m.id,
@@ -229,6 +230,7 @@ export default async function AsignacionesPedidoPage({
       despieceHref: `/produccion/pedidos/${id}/despiece/${m.id}`,
     };
   });
+  const flujo = flujoCompleto.map((m) => filtrarFlujoPorLinea(m, linea)).filter((m) => llevaLinea(m, linea));
 
   // Entregas por parte (despiece) de las asignaciones que se entregan por partes.
   const muebleDeAsignacion = new Map(flujo.flatMap((m) => m.asignaciones.map((a) => [a.id, m] as const)));

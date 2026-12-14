@@ -8,7 +8,8 @@ import { avisar } from "@/components/avisos";
 import { formatoFechaHora } from "@/lib/resumen/entrega";
 import { enviarOGuardar, usuarioActualId } from "@/lib/offline/cola-navegador";
 import CampoSugerencias from "./campo-sugerencias";
-import { PROCESOS, PROCESO_LABELS, type Proceso } from "@/lib/produccion/asignaciones";
+import type { Proceso } from "@/lib/produccion/asignaciones";
+import { LINEA_LABELS, LINEAS, nombreProceso, procesosDeLineas } from "@/lib/produccion/procesos";
 import {
   MATERIALES_SUGERIDOS,
   UNIDADES_SUGERIDAS,
@@ -198,6 +199,12 @@ export default function DespieceEditor({
   );
   const [revisadas, setRevisadas] = useState<Set<number>>(new Set());
   const [entiendeCortada, setEntiendeCortada] = useState(false);
+  // "Pasa por": los procesos activos de las DOS líneas, para todos (también Madera y Metal), en grupos
+  // separados: una pieza de un mueble con madera y metal puede pasar por procesos de las dos.
+  const gruposProcesos = LINEAS
+    .map((linea) => ({ linea, claves: procesosDeLineas([linea]).map((p) => p.clave) }))
+    .filter((g) => g.claves.length > 0);
+  const procesos = gruposProcesos.flatMap((g) => g.claves);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conflicto, setConflicto] = useState(false);
@@ -355,7 +362,7 @@ export default function DespieceEditor({
         if (f.clave !== clave) return f;
         const omitidos = f.omitidos.includes(proceso)
           ? f.omitidos.filter((p) => p !== proceso)
-          : PROCESOS.filter((p) => p === proceso || f.omitidos.includes(p));
+          : [...f.omitidos, proceso];
         return { ...f, omitidos };
       })
     );
@@ -683,45 +690,55 @@ export default function DespieceEditor({
                 aria-label="Pasa por"
                 className="col-span-full flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-xs"
               >
-                {PROCESOS.map((p) => {
-                  const pasa = !f.omitidos.includes(p);
-                  // Una parte debe pasar al menos por un proceso: el último marcado no se quita.
-                  const ultimo = pasa && f.omitidos.length === PROCESOS.length - 1;
-                  return (
-                    // La casilla sigue ahí (teclado y lectores de pantalla); lo que se ve es el chip.
-                    <label
-                      key={p}
-                      className={`relative flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-500 ${
-                        pasa
-                          ? "border-slate-300 text-slate-800"
-                          : "border-dashed border-slate-300 text-slate-400 line-through"
-                      } ${puedeEditar && !ultimo ? "cursor-pointer hover:bg-slate-100" : ""}`}
+                {gruposProcesos.map((g, gi) => [
+                  gruposProcesos.length > 1 && (
+                    <span
+                      key={`linea-${g.linea}`}
+                      className={`font-medium text-slate-500 ${gi > 0 ? "ml-2 border-l border-slate-200 pl-3" : ""}`}
                     >
-                      <input
-                        type="checkbox"
-                        checked={pasa}
-                        disabled={!puedeEditar || ultimo}
-                        onChange={() => alternarProceso(f.clave, p)}
-                        className="sr-only"
-                      />
-                      {pasa && (
-                        <svg
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={3}
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          className="h-3 w-3"
-                          aria-hidden="true"
-                        >
-                          <path d="m5 12.5 4.5 4.5L19 7.5" />
-                        </svg>
-                      )}
-                      {PROCESO_LABELS[p]}
-                    </label>
-                  );
-                })}
+                      {LINEA_LABELS[g.linea]}:
+                    </span>
+                  ),
+                  ...g.claves.map((p) => {
+                    const pasa = !f.omitidos.includes(p);
+                    // Una parte debe pasar al menos por un proceso: el último marcado no se quita.
+                    const ultimo = pasa && procesos.filter((x) => !f.omitidos.includes(x)).length === 1;
+                    return (
+                      // La casilla sigue ahí (teclado y lectores de pantalla); lo que se ve es el chip.
+                      <label
+                        key={p}
+                        className={`relative flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-500 ${
+                          pasa
+                            ? "border-slate-300 text-slate-800"
+                            : "border-dashed border-slate-300 text-slate-400 line-through"
+                        } ${puedeEditar && !ultimo ? "cursor-pointer hover:bg-slate-100" : ""}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={pasa}
+                          disabled={!puedeEditar || ultimo}
+                          onChange={() => alternarProceso(f.clave, p)}
+                          className="sr-only"
+                        />
+                        {pasa && (
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={3}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="h-3 w-3"
+                            aria-hidden="true"
+                          >
+                            <path d="m5 12.5 4.5 4.5L19 7.5" />
+                          </svg>
+                        )}
+                        {nombreProceso(p)}
+                      </label>
+                    );
+                  }),
+                ])}
               </div>
               <Campo etiqueta="Descripción" className="col-span-full">
                 <input

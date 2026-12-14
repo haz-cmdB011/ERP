@@ -4,6 +4,10 @@ Detalle del módulo: cómo funciona, qué migración hizo cada cosa y las trampa
 generales del proyecto (migraciones, seguridad, flujo de trabajo) están en `CLAUDE.md`. Al cambiar este módulo,
 actualizar este archivo.
 
+**Metal no se cobra (por ahora).** Los procesos de la línea Metal (migración `lineas_madera_metal`) no entran en el
+cobro ni en "PM contra cobrado": las reglas siguen siendo Barniz → Acabados, Armado → Armado y Electrificación, y la
+base ignora cualquier otro proceso.
+
 ## Cuadre con Calidad (Estimaciones)
 
 "PM contra cobrado" (`/estimaciones/pm-cobrado/<OT>` y el reporte semanal) cruza, por O.T. y variante del

@@ -1,3 +1,5 @@
+import { esLinea, type Linea } from "@/lib/produccion/procesos";
+
 export const ROLES_VALIDOS = [
   "desarrollador",
   "administrador",
@@ -66,4 +68,15 @@ export function derivarArea(rol: string, areaEnviada: string | null): AreaValida
   if (rol === "maquilador") return "estimaciones";
   if (!requiereArea(rol)) return null;
   return AREAS_VALIDAS.includes(areaEnviada as AreaValida) ? (areaEnviada as AreaValida) : null;
+}
+
+// Línea de Producción (migración lineas_madera_metal): la llevan el administrador y el
+// trabajador de Producción, y nadie más (perfiles_linea_produccion_check). Con ella cada quien
+// ve solo los procesos de Madera o de Metal; el desarrollador ve las dos.
+export function requiereLineaProduccion(rol: string, area: string | null): boolean {
+  return requiereArea(rol) && derivarArea(rol, area) === "produccion";
+}
+
+export function derivarLineaProduccion(rol: string, area: string | null, lineaEnviada: unknown): Linea | null {
+  return requiereLineaProduccion(rol, area) && esLinea(lineaEnviada) ? lineaEnviada : null;
 }

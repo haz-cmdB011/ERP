@@ -3,15 +3,11 @@
 // Calidad. Las reglas reales viven en las funciones SQL de la migración
 // asignaciones_produccion; aquí solo hay lo que comparte la interfaz.
 
-export const PROCESOS = ["armado", "barniz", "electrificacion", "superficie_solida"] as const;
-export type Proceso = (typeof PROCESOS)[number];
+import { esProcesoConocido, nombreProceso, type Linea } from "./procesos";
 
-export const PROCESO_LABELS: Record<Proceso, string> = {
-  armado: "Armado",
-  barniz: "Barniz",
-  electrificacion: "Electrificación",
-  superficie_solida: "Superficie Sólida",
-};
+// Clave de un proceso del catálogo (procesos.ts): "armado", "barniz", ... o uno de Metal dado de
+// alta desde la app (migración lineas_madera_metal). Ya no es una lista fija.
+export type Proceso = string;
 
 export const ESTADOS_ASIGNACION = ["en_proceso", "parcial", "entregada", "cancelada"] as const;
 export type EstadoAsignacion = (typeof ESTADOS_ASIGNACION)[number];
@@ -30,8 +26,9 @@ export const ESTADO_ASIGNACION_ESTILOS: Record<EstadoAsignacion, string> = {
   cancelada: "border-slate-300 bg-slate-100 text-slate-600",
 };
 
+// ¿Es un proceso del catálogo? (Los 4 de base siempre lo son.)
 export function esProceso(valor: unknown): valor is Proceso {
-  return typeof valor === "string" && (PROCESOS as readonly string[]).includes(valor);
+  return esProcesoConocido(valor);
 }
 
 export function esEstadoAsignacion(valor: unknown): valor is EstadoAsignacion {
@@ -120,7 +117,8 @@ export function etiquetaProceso(a: {
   parte_descripcion?: string | null;
 }): string {
   const veces = Number(a.veces_proceso ?? 0);
-  const proceso = veces > 1 && a.vez_paso ? `${PROCESO_LABELS[a.proceso]} ${a.vez_paso}` : PROCESO_LABELS[a.proceso];
+  const nombre = nombreProceso(a.proceso);
+  const proceso = veces > 1 && a.vez_paso ? `${nombre} ${a.vez_paso}` : nombre;
   return a.parte_descripcion ? `${proceso} · ${a.parte_descripcion}` : proceso;
 }
 
@@ -179,6 +177,9 @@ export interface EquipoProduccion {
   es_planta: boolean;
   procesos: Proceso[];
   activo: boolean;
+  // Madera o Metal (migración lineas_madera_metal); solo hace procesos de su línea. Sin la
+  // columna (base sin la migración) se toma como Madera.
+  linea?: Linea;
 }
 
 // Encargados ya escritos en cada equipo, para elegirlos al asignar.

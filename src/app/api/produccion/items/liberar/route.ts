@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { getPerfilActual } from "@/lib/auth/get-perfil";
 import { esProceso, mensajeErrorRpc, type Proceso } from "@/lib/produccion/asignaciones";
-import { MAX_PASOS, pasosConIds, pasosParaGuardar } from "@/lib/produccion/ruta";
+import { LINEAS } from "@/lib/produccion/procesos";
+import { leerCatalogoProcesos } from "@/lib/produccion/procesos-db";
+import { MAX_PASOS, pasosConIds, pasosDeLinea, pasosParaGuardar } from "@/lib/produccion/ruta";
 import { cargarRutas } from "@/lib/produccion/rutas-db";
 
 export const runtime = "nodejs";
@@ -12,7 +15,8 @@ interface LiberarBody {
   rutas?: unknown;
 }
 
-// Las rutas válidas del cuerpo, solo de ítems que se liberan.
+// Las rutas válidas del cuerpo, solo de ítems que se liberan: procesos del catálogo y hasta
+// MAX_PASOS por línea.
 function rutasDelCuerpo(valor: unknown, itemIds: string[]): Record<string, Proceso[]> {
   if (!valor || typeof valor !== "object" || Array.isArray(valor)) return {};
   const ids = new Set(itemIds);
@@ -22,8 +26,8 @@ function rutasDelCuerpo(valor: unknown, itemIds: string[]): Record<string, Proce
         ids.has(e[0]) &&
         Array.isArray(e[1]) &&
         e[1].length > 0 &&
-        e[1].length <= MAX_PASOS &&
-        e[1].every(esProceso)
+        e[1].every(esProceso) &&
+        LINEAS.every((l) => pasosDeLinea((e[1] as Proceso[]).map((proceso) => ({ proceso })), l).length <= MAX_PASOS)
     )
   );
 }
@@ -121,7 +125,11 @@ export async function POST(request: Request) {
   }
 
   // La ruta que se eligió en el carrito: la base solo la guarda ya liberado. Si una falla, lo
-  // liberado se queda liberado y se avisa (se corrige con "Ruta" en el panel).
+  // liberado se queda liberado y se avisa (se corrige con "Ruta" en el panel). Un usuario de
+  // Madera o de Metal solo eligió los pasos de su línea: se guarda esa línea y la base conserva
+  // (o siembra con la sugerida) la otra.
+  const [perfil] = await Promise.all([getPerfilActual(supabase), leerCatalogoProcesos(supabase)]);
+  const linea = perfil?.lineaProduccion ?? null;
   const rutas = rutasDelCuerpo(body.rutas, itemIds as string[]);
   const avisos: string[] = [];
   if (Object.keys(rutas).length > 0) {
@@ -133,11 +141,14 @@ export async function POST(request: Request) {
     }
     for (const [id, procesos] of Object.entries(rutas)) {
       const previa = guardadas.get(id);
+      const elegidos = linea ? pasosDeLinea(procesos.map((proceso) => ({ proceso })), linea).map((p) => p.proceso) : procesos;
+      const anteriores = linea ? pasosDeLinea(previa?.pasos ?? [], linea) : (previa?.pasos ?? []);
       const { error: errorRuta } = await supabase.rpc("guardar_ruta_produccion", {
         p_item_id: id,
-        p_pasos: pasosParaGuardar(pasosConIds(procesos, previa?.pasos ?? [])),
+        p_pasos: pasosParaGuardar(pasosConIds(elegidos, anteriores)),
         p_version_esperada: previa?.version ?? 0,
         p_parte_id: null,
+        ...(linea ? { p_linea: linea } : {}),
       });
       if (errorRuta) avisos.push(mensajeErrorRpc(errorRuta.message));
     }

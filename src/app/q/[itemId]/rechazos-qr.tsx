@@ -1,5 +1,6 @@
 import ReasignarRetrabajo from "@/app/produccion/rechazos/reasignar-retrabajo";
-import { PROCESO_LABELS, type EquipoProduccion, type Proceso } from "@/lib/produccion/asignaciones";
+import { type EquipoProduccion, type Proceso } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 
 // Lo que Calidad rechazó de este mueble y falta reasignar: de un lote (folio CAL-,
 // vista rechazos_calidad) o de la revisión final (folio FIN-, rechazos_revision_final).
@@ -43,7 +44,7 @@ export default function RechazosQr({
           <li key={r.id} className="flex items-center justify-between gap-3 rounded-lg bg-white p-2.5">
             <div className="min-w-0 text-sm">
               <p className="font-medium text-slate-900">
-                {fmt(r.pendiente)} {u} a {PROCESO_LABELS[r.proceso]}
+                {fmt(r.pendiente)} {u} a {nombreProceso(r.proceso)}
                 <span className="ml-2 font-mono text-xs text-rose-700">{r.folio}</span>
               </p>
               {r.motivo && <p className="line-clamp-2 text-xs text-slate-600">{r.motivo}</p>}

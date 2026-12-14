@@ -4,6 +4,8 @@ import { getPerfilActual } from "@/lib/auth/get-perfil";
 import { hoyMexico } from "@/lib/produccion/asignaciones";
 import { consultarAsignaciones, leerFiltros } from "@/lib/produccion/consultar-asignaciones";
 import { generarExcelAsignaciones } from "@/lib/produccion/asignaciones-excel";
+import { procesoVisible } from "@/lib/produccion/procesos";
+import { leerCatalogoProcesos } from "@/lib/produccion/procesos-db";
 
 export const runtime = "nodejs";
 
@@ -19,11 +21,15 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
   }
 
+  // El catálogo antes de leer los filtros (el proceso pedido debe existir) y los nombres.
+  await leerCatalogoProcesos(supabase);
   const filtros = leerFiltros(Object.fromEntries(request.nextUrl.searchParams));
-  const { filas, error } = await consultarAsignaciones(supabase, filtros);
-  if (error) {
-    return NextResponse.json({ error }, { status: 500 });
+  const consulta = await consultarAsignaciones(supabase, filtros);
+  if (consulta.error) {
+    return NextResponse.json({ error: consulta.error }, { status: 500 });
   }
+  // Un usuario de Madera o de Metal descarga solo lo de su línea.
+  const filas = consulta.filas.filter((a) => procesoVisible(a.proceso, perfil.lineaProduccion));
 
   const hoy = hoyMexico();
   const excel = await generarExcelAsignaciones(filas, hoy);

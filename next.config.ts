@@ -106,6 +106,8 @@ const nextConfig: NextConfig = {
       // El perfil se mudó de Planeación a /cuenta (cada quien ve solo sus áreas). Se
       // redirige antes de entrar al área para que los enlaces viejos sirvan a todos.
       { source: "/planeacion/cuenta", destination: "/cuenta", permanent: false },
+      // Procesos se mudó de Equipos a su propia pestaña de Producción.
+      { source: "/produccion/equipos/procesos", destination: "/produccion/procesos", permanent: false },
     ];
   },
 };

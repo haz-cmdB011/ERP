@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizarAreasMaquila, type RolValido, type AreaValida, type AreaMaquila } from "./roles";
+import { esLinea, type Linea } from "@/lib/produccion/procesos";
 
 export interface PerfilActual {
   userId: string;
@@ -9,6 +10,9 @@ export interface PerfilActual {
   contratista: string | null;
   // Solo maquiladores: las áreas de maquila de las que puede generar recibos.
   areasMaquila: AreaMaquila[];
+  // Solo administradores y trabajadores de Producción: su línea (Madera o Metal). Solo ven y
+  // operan esa; null = ve las dos (desarrollador) o no es de Producción.
+  lineaProduccion: Linea | null;
   // Ruta de la foto de perfil en Storage (ver src/lib/cuenta/avatar.ts), si tiene.
   avatarPath?: string | null;
 }
@@ -24,7 +28,9 @@ export async function getPerfilActual(
 
   const { data: perfil } = await supabase
     .from("perfiles")
-    .select("rol, area, contratista, areas_maquila")
+    // "*" y no la lista de columnas: así no falla mientras linea_produccion no exista en la base
+    // (migración lineas_madera_metal sin aplicar).
+    .select("*")
     .eq("id", user.id)
     .single();
 
@@ -36,6 +42,7 @@ export async function getPerfilActual(
     area: perfil.area,
     contratista: perfil.contratista ?? null,
     areasMaquila: normalizarAreasMaquila(perfil.areas_maquila),
+    lineaProduccion: lineaDePerfil(perfil),
     avatarPath: user.app_metadata?.avatar_path ?? null,
   };
 }
@@ -80,6 +87,15 @@ export function puedeDecidirDiscrepancias(perfil: PerfilActual | null): boolean 
     perfil?.rol === "desarrollador" ||
     (perfil?.rol === "administrador" && perfil.area === "estimaciones")
   );
+}
+
+// Línea de Producción de un perfil leído de la base ("madera", "metal" o null). Solo la tienen
+// administradores y trabajadores de Producción; el desarrollador ve las dos.
+export function lineaDePerfil(
+  perfil: { rol?: string | null; linea_produccion?: unknown } | null | undefined
+): Linea | null {
+  if (!perfil || perfil.rol === "desarrollador") return null;
+  return esLinea(perfil.linea_produccion) ? perfil.linea_produccion : null;
 }
 
 // Usuario externo: solo captura y consulta SUS recibos, sin ver el precio

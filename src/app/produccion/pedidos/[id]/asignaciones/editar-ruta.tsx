@@ -4,14 +4,19 @@ import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
-import { PROCESO_LABELS, mensajeErrorRpc, type Proceso } from "@/lib/produccion/asignaciones";
+import { mensajeErrorRpc, type Proceso } from "@/lib/produccion/asignaciones";
+import { useAgregaPasosMetal, useLineaUsuario } from "@/components/catalogo-procesos";
+import { LINEA_LABELS, lineasVisibles, nombreProceso, type Linea } from "@/lib/produccion/procesos";
 import {
   MAX_PASOS,
-  ORDEN_SUGERIDO,
   etiquetaPaso,
   moverPaso,
+  pasosDeLinea,
   pasosParaGuardar,
+  procesosParaRuta,
   puedeMover,
+  unirLinea,
+  type AplicaRuta,
   type PasoRuta,
 } from "@/lib/produccion/ruta";
 import Modal, { estiloBotonPrimario, estiloBotonSecundario } from "@/app/produccion/asignaciones/modal";
@@ -32,6 +37,10 @@ const nuevaClave = () => `nuevo-${++siguienteClave}`;
 // Un paso con asignaciones no se quita ni cambia de orden con otro que también tenga (la
 // base tampoco lo deja). Guardar exige la versión que se abrió: si alguien cambió alguna
 // ruta del mueble antes, se avisa en vez de pisarla.
+//
+// Los pasos van por línea (Madera y Metal), cada una con su orden y sus procesos. Un usuario de
+// una línea solo ve y cambia la suya (al guardar se manda p_linea y la base conserva la otra); el
+// desarrollador ve las dos.
 export default function EditarRuta({
   itemId,
   descripcion,
@@ -60,7 +69,7 @@ export default function EditarRuta({
   alElegir?: (pasos: PasoRuta[]) => void;
   ruta: PasoRuta[];
   version: number;
-  aplica: Record<Proceso, boolean>;
+  aplica: AplicaRuta;
   // Por paso de `ruta`: true si tiene asignaciones vigentes.
   bloqueados: boolean[];
   className?: string;
@@ -68,30 +77,40 @@ export default function EditarRuta({
   children?: ReactNode;
 }) {
   const router = useRouter();
+  const lineaUsuario = useLineaUsuario();
+  const lineas = lineasVisibles(lineaUsuario);
+  // El administrador de Madera puede sumar pasos de Metal al mueble ya liberado (solo agregar, al final de Metal).
+  const agregaMetal = useAgregaPasosMetal() && lineaUsuario === "madera" && !parte && !alElegir;
+  const procesosMetal = agregaMetal ? procesosParaRuta(["metal"]) : [];
+  const [metalNuevos, setMetalNuevos] = useState<Proceso[]>([]);
   const [abierto, setAbierto] = useState(false);
   const [pasos, setPasos] = useState<PasoEditable[]>([]);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const puedeVaciarse = !!parte || conPartes;
+  // Un usuario de una línea puede dejar la suya vacía si el mueble no la lleva: la base revisa
+  // que la ruta completa (con la otra línea) tenga al menos un paso.
+  const puedeVaciarse = !!parte || conPartes || !!lineaUsuario;
 
   function abrir() {
     setPasos(
       ruta.map((p, i) => ({ ...p, clave: p.id ?? nuevaClave(), bloqueado: bloqueados[i] ?? false }))
     );
+    setMetalNuevos([]);
     setError(null);
     setAbierto(true);
   }
 
-  const mover = (i: number, d: -1 | 1) => setPasos((prev) => moverPaso(prev, i, d));
-  const quitar = (i: number) => setPasos((prev) => prev.filter((_, j) => j !== i));
-  const agregar = (proceso: Proceso) =>
-    setPasos((prev) => [...prev, { id: null, proceso, clave: nuevaClave(), bloqueado: false }]);
+  // Cada cambio es dentro de una línea (i = posición en esa línea).
+  const cambiarLinea = (linea: Linea, cambio: (lista: PasoEditable[]) => PasoEditable[]) =>
+    setPasos((prev) => unirLinea(prev, linea, cambio(pasosDeLinea(prev, linea))));
+  const mover = (linea: Linea, i: number, d: -1 | 1) => cambiarLinea(linea, (l) => moverPaso(l, i, d));
+  const quitar = (linea: Linea, i: number) => cambiarLinea(linea, (l) => l.filter((_, j) => j !== i));
+  const agregar = (linea: Linea, proceso: Proceso) =>
+    cambiarLinea(linea, (l) => [...l, { id: null, proceso, clave: nuevaClave(), bloqueado: false }]);
 
-  // Todos los procesos se pueden agregar (migración ruta_por_mueble_completo); `aplica` solo
-  // decide la sugerida.
+  // Todos los procesos activos de la línea se pueden agregar (migración ruta_por_mueble_completo);
+  // `aplica` solo decide la sugerida.
   void aplica;
-  const disponibles = ORDEN_SUGERIDO;
-  const lleno = pasos.length >= MAX_PASOS;
 
   async function guardar() {
     if (alElegir) {
@@ -101,19 +120,42 @@ export default function EditarRuta({
     }
     setEnviando(true);
     setError(null);
-    const { error } = await createClient().rpc("guardar_ruta_produccion", {
+    // Con línea, solo la suya: la base reemplaza esa línea y deja la otra como está.
+    const { data: nuevaVersion, error } = await createClient().rpc("guardar_ruta_produccion", {
       p_item_id: itemId,
-      p_pasos: pasosParaGuardar(pasos),
+      p_pasos: pasosParaGuardar(lineaUsuario ? pasosDeLinea(pasos, lineaUsuario) : pasos),
       p_version_esperada: version,
       p_parte_id: parte?.id ?? null,
+      ...(lineaUsuario ? { p_linea: lineaUsuario } : {}),
     });
-    setEnviando(false);
     if (error) {
+      setEnviando(false);
       setError(mensajeErrorRpc(error.message));
       return;
     }
+    // Los pasos de Metal van después, sobre la versión que acaba de dejar la ruta de Madera.
+    if (metalNuevos.length > 0) {
+      const { error: errorMetal } = await createClient().rpc("agregar_pasos_metal_produccion", {
+        p_item_id: itemId,
+        p_procesos: metalNuevos,
+        p_version_esperada: nuevaVersion,
+      });
+      if (errorMetal) {
+        setEnviando(false);
+        setError(`La ruta de Madera se guardó, pero los pasos de Metal no: ${mensajeErrorRpc(errorMetal.message)}`);
+        router.refresh();
+        return;
+      }
+    }
+    setEnviando(false);
     setAbierto(false);
-    avisar(parte ? `Ruta de "${parte.descripcion}" guardada` : "Ruta del mueble guardada");
+    avisar(
+      metalNuevos.length > 0
+        ? `Ruta guardada; a Metal se agregó ${metalNuevos.map(nombreProceso).join(" → ")}`
+        : parte
+          ? `Ruta de "${parte.descripcion}" guardada`
+          : "Ruta del mueble guardada"
+    );
     if (alGuardar) alGuardar();
     else router.refresh();
   }
@@ -146,71 +188,67 @@ export default function EditarRuta({
                   : "El orden en que el mueble completo pasa por los procesos; cada paso se asigna a un equipo."}{" "}
               Un proceso puede repetirse (Armado → Barniz → Armado) y cada vez se asigna aparte.
             </p>
-            {pasos.length === 0 ? (
-              <p className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-sm text-slate-500">
-                Sin pasos.
-              </p>
-            ) : (
-              <ol className="flex flex-col divide-y divide-slate-100 rounded-lg border border-slate-200">
-                {pasos.map((p, i) => (
-                  <li key={p.clave} className="flex items-center gap-2 px-3 py-2 text-sm">
-                    <span className="w-6 text-right font-semibold tabular-nums text-slate-500">{i + 1}.</span>
-                    <span className="flex-1 font-medium text-slate-900">
-                      {etiquetaPaso(pasos, i)}
-                      {p.bloqueado && <span className="ml-2 text-xs font-normal text-slate-500">con asignaciones</span>}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => mover(i, -1)}
-                      disabled={!puedeMover(pasos, i, -1) || enviando}
-                      title={i > 0 && !puedeMover(pasos, i, -1) ? "Los dos pasos tienen asignaciones: no cambian de orden" : undefined}
-                      aria-label={`Subir ${etiquetaPaso(pasos, i)}`}
-                      className="rounded px-2 py-1 text-slate-600 hover:bg-brand-100 disabled:opacity-30"
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => mover(i, 1)}
-                      disabled={!puedeMover(pasos, i, 1) || enviando}
-                      title={
-                        i < pasos.length - 1 && !puedeMover(pasos, i, 1)
-                          ? "Los dos pasos tienen asignaciones: no cambian de orden"
-                          : undefined
-                      }
-                      aria-label={`Bajar ${etiquetaPaso(pasos, i)}`}
-                      className="rounded px-2 py-1 text-slate-600 hover:bg-brand-100 disabled:opacity-30"
-                    >
-                      ↓
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => quitar(i)}
-                      disabled={p.bloqueado || (pasos.length === 1 && !puedeVaciarse) || enviando}
-                      title={p.bloqueado ? "Tiene asignaciones: cancélalas antes de quitar el paso" : undefined}
-                      className="rounded px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30"
-                    >
-                      Quitar
-                    </button>
-                  </li>
-                ))}
-              </ol>
+            {lineas.map((linea) => (
+              <CarrilRuta
+                key={linea}
+                titulo={lineas.length > 1 ? LINEA_LABELS[linea] : null}
+                pasos={pasosDeLinea(pasos, linea)}
+                procesos={procesosParaRuta([linea])}
+                enviando={enviando}
+                // Sin otro paso en la ruta (y sin poder vaciarse), el último no se quita.
+                ultimoFijo={!puedeVaciarse && pasos.length === 1}
+                onMover={(i, d) => mover(linea, i, d)}
+                onQuitar={(i) => quitar(linea, i)}
+                onAgregar={(p) => agregar(linea, p)}
+              />
+            ))}
+            {agregaMetal && (
+              <section className="flex flex-col gap-2 rounded-lg border border-dashed border-slate-300 p-3">
+                <h3 className="text-sm font-semibold text-slate-800">Agregar a Metal</h3>
+                <p className="text-xs text-slate-500">
+                  Si este mueble necesita un proceso de Metal, agrégalo aquí: se suma al final de su ruta de Metal y lo
+                  asigna el área de Metal.
+                </p>
+                {metalNuevos.length > 0 && (
+                  <ol className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {metalNuevos.map((p, i) => (
+                      <li
+                        key={`${p}-${i}`}
+                        className="flex items-center gap-1 rounded-full border border-slate-300 bg-white py-0.5 pl-2.5 pr-1 font-medium text-slate-800"
+                      >
+                        {nombreProceso(p)}
+                        <button
+                          type="button"
+                          onClick={() => setMetalNuevos((l) => l.filter((_, j) => j !== i))}
+                          disabled={enviando}
+                          aria-label={`No agregar ${nombreProceso(p)}`}
+                          className="rounded-full px-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {procesosMetal.length === 0 ? (
+                  <p className="text-xs text-slate-500">No hay procesos activos de Metal.</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {procesosMetal.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setMetalNuevos((l) => [...l, p])}
+                        disabled={enviando || metalNuevos.length >= MAX_PASOS}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
+                      >
+                        + {nombreProceso(p)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-slate-600">Agregar paso:</span>
-              {disponibles.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => agregar(p)}
-                  disabled={lleno || enviando}
-                  className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
-                >
-                  + {PROCESO_LABELS[p]}
-                </button>
-              ))}
-            </div>
-            {lleno && <p className="text-xs text-slate-500">La ruta llega a {MAX_PASOS} pasos como máximo.</p>}
             {error && (
               <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p>
             )}
@@ -236,5 +274,105 @@ export default function EditarRuta({
         </Modal>
       )}
     </>
+  );
+}
+
+// Los pasos de una línea con sus botones (subir, bajar, quitar y agregar sus procesos).
+function CarrilRuta({
+  titulo,
+  pasos,
+  procesos,
+  enviando,
+  ultimoFijo,
+  onMover,
+  onQuitar,
+  onAgregar,
+}: {
+  // "Madera" o "Metal" cuando se ven las dos; null con una sola.
+  titulo: string | null;
+  pasos: PasoEditable[];
+  procesos: Proceso[];
+  enviando: boolean;
+  ultimoFijo: boolean;
+  onMover: (i: number, d: -1 | 1) => void;
+  onQuitar: (i: number) => void;
+  onAgregar: (p: Proceso) => void;
+}) {
+  const lleno = pasos.length >= MAX_PASOS;
+  return (
+    <section className="flex flex-col gap-2">
+      {titulo && <h3 className="text-sm font-semibold text-slate-800">{titulo}</h3>}
+      {pasos.length === 0 ? (
+        <p className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-sm text-slate-500">
+          Sin pasos.
+        </p>
+      ) : (
+        <ol className="flex flex-col divide-y divide-slate-100 rounded-lg border border-slate-200">
+          {pasos.map((p, i) => (
+            <li key={p.clave} className="flex items-center gap-2 px-3 py-2 text-sm">
+              <span className="w-6 text-right font-semibold tabular-nums text-slate-500">{i + 1}.</span>
+              <span className="flex-1 font-medium text-slate-900">
+                {etiquetaPaso(pasos, i)}
+                {p.bloqueado && <span className="ml-2 text-xs font-normal text-slate-500">con asignaciones</span>}
+              </span>
+              <button
+                type="button"
+                onClick={() => onMover(i, -1)}
+                disabled={!puedeMover(pasos, i, -1) || enviando}
+                title={i > 0 && !puedeMover(pasos, i, -1) ? "Los dos pasos tienen asignaciones: no cambian de orden" : undefined}
+                aria-label={`Subir ${etiquetaPaso(pasos, i)}`}
+                className="rounded px-2 py-1 text-slate-600 hover:bg-brand-100 disabled:opacity-30"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                onClick={() => onMover(i, 1)}
+                disabled={!puedeMover(pasos, i, 1) || enviando}
+                title={
+                  i < pasos.length - 1 && !puedeMover(pasos, i, 1)
+                    ? "Los dos pasos tienen asignaciones: no cambian de orden"
+                    : undefined
+                }
+                aria-label={`Bajar ${etiquetaPaso(pasos, i)}`}
+                className="rounded px-2 py-1 text-slate-600 hover:bg-brand-100 disabled:opacity-30"
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                onClick={() => onQuitar(i)}
+                disabled={p.bloqueado || ultimoFijo || enviando}
+                title={p.bloqueado ? "Tiene asignaciones: cancélalas antes de quitar el paso" : undefined}
+                className="rounded px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-30"
+              >
+                Quitar
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      {procesos.length === 0 ? (
+        <p className="text-xs text-slate-500">
+          No hay procesos activos de esta línea. Se dan de alta en la pestaña Procesos.
+        </p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-slate-600">Agregar paso:</span>
+          {procesos.map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onAgregar(p)}
+              disabled={lleno || enviando}
+              className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
+            >
+              + {nombreProceso(p)}
+            </button>
+          ))}
+        </div>
+      )}
+      {lleno && <p className="text-xs text-slate-500">Cada línea llega a {MAX_PASOS} pasos como máximo.</p>}
+    </section>
   );
 }

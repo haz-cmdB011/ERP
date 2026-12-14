@@ -25,9 +25,11 @@ import {
 } from "@/lib/produccion/asignaciones";
 import { enTaller } from "@/lib/produccion/atrasos";
 import { plazosDePedidos } from "@/lib/produccion/cargar-taller";
-import { admiteElectrificacion } from "@/lib/produccion/electrificacion";
-import { admiteSuperficieSolida } from "@/lib/produccion/superficie-solida";
+import { CatalogoProcesos } from "@/components/catalogo-procesos";
+import { LINEA_LABELS } from "@/lib/produccion/procesos";
+import { catalogoDeLaPeticion } from "@/lib/produccion/procesos-db";
 import {
+  filtrarFlujoPorLinea,
   avanceColumna,
   columnasMueble,
   partesConRuta,
@@ -38,7 +40,7 @@ import {
   siguienteAsignable,
   type MuebleFlujo,
 } from "@/lib/produccion/flujo-mueble";
-import { etiquetaPaso, pasosDeTodasLasRutas } from "@/lib/produccion/ruta";
+import { aplicaDeMueble, etiquetaPaso, pasosDeTodasLasRutas } from "@/lib/produccion/ruta";
 import { cargarPartes } from "@/lib/produccion/partes-db";
 import { cargarRutas } from "@/lib/produccion/rutas-db";
 import { revisionFinalActiva } from "@/lib/compartido/ajustes-flujo";
@@ -76,6 +78,7 @@ interface ItemEscaneado {
   descripcion: string | null;
   cantidad_total: number;
   unidad: string | null;
+  tipo_material: string | null;
   parent_item_id: string | null;
   estado_liberacion: string;
   liberado_en: string | null;
@@ -129,7 +132,9 @@ export default async function FichaMuebleQrPage({
   } = await supabase.auth.getUser();
   if (!user) redirect(destinoDeLogin(`/q/${itemId}`, ""));
 
-  const perfil = await getPerfilActual(supabase);
+  const [perfil, catalogo] = await Promise.all([getPerfilActual(supabase), catalogoDeLaPeticion()]);
+  // Usuario de Madera o de Metal: solo los pasos y asignaciones de su línea.
+  const linea = perfil?.lineaProduccion ?? null;
   // La base no les deja leer el mueble: mejor decirlo que mostrar "no encontrado".
   if (perfil?.rol === "maquilador") {
     return (
@@ -156,7 +161,7 @@ export default async function FichaMuebleQrPage({
     supabase
       .from("planeacion_items")
       .select(
-        "id, item_code, tipo_registro, modelo, descripcion, cantidad_total, unidad, parent_item_id, estado_liberacion, liberado_en, liberado_por, eliminacion_solicitada_en, estado_revision, pedido_versiones!inner ( pedido_id, numero_version, es_version_activa, pedidos!inner ( id, numero_pedido, orden_trabajo, fecha_pedido, cancelado_en, eliminado_en, proyectos ( nombre, cliente ) ) )"
+        "id, item_code, tipo_registro, modelo, descripcion, cantidad_total, unidad, tipo_material, parent_item_id, estado_liberacion, liberado_en, liberado_por, eliminacion_solicitada_en, estado_revision, pedido_versiones!inner ( pedido_id, numero_version, es_version_activa, pedidos!inner ( id, numero_pedido, orden_trabajo, fecha_pedido, cancelado_en, eliminado_en, proyectos ( nombre, cliente ) ) )"
       )
       .eq("id", itemId)
       .maybeSingle<ItemEscaneado>(),
@@ -228,16 +233,10 @@ export default async function FichaMuebleQrPage({
   const pago = resumenPago(cobros);
 
   const hijos = (componentes ?? []).flatMap((c) => (c.descripcion ? [c.descripcion] : []));
-  const aplica: Record<Proceso, boolean> = {
-    armado: true,
-    barniz: true,
-    electrificacion: admiteElectrificacion(item.descripcion, hijos),
-    superficie_solida: admiteSuperficieSolida(item.descripcion, hijos),
-  };
+  const aplica = aplicaDeMueble(item.descripcion, hijos, item.tipo_material);
   const rutasMueble = rutasDelFlujo(rutas.get(item.id), aplica, partes.get(item.id) ?? []);
   const resumenFinal = finalActiva ? (await cargarRevisionFinal(supabase, [item.id])).resumen.get(item.id) : null;
-  const todas = asignaciones ?? [];
-  const flujo: MuebleFlujo = {
+  const flujoCompleto: MuebleFlujo = {
     id: item.id,
     item_code: item.item_code,
     modelo: item.modelo,
@@ -247,13 +246,15 @@ export default async function FichaMuebleQrPage({
     ruta: rutasMueble.ruta,
     versionRuta: rutas.get(item.id)?.version ?? 0,
     porPartes: rutas.get(item.id)?.porPartes ?? false,
-    asignaciones: todas,
+    asignaciones: asignaciones ?? [],
     revisionFinal: finalActiva ? { aprobadas: resumenFinal?.aprobadas ?? 0 } : null,
     partes: rutasMueble.partes,
     conComponentes: (componentes ?? []).some(
       (c) => !c.eliminacion_solicitada_en && c.estado_revision !== "cancelado"
     ),
   };
+  const flujo = filtrarFlujoPorLinea(flujoCompleto, linea);
+  const todas = flujo.asignaciones;
 
   const areas = areasQrDePerfil(perfil);
   const area = areaQrElegida(areas, areaPedida);
@@ -288,8 +289,18 @@ export default async function FichaMuebleQrPage({
     unidad,
     // Con despiece, un tramo por proceso (todas sus partes y el mueble completo; lo entregado
     // son los muebles completos que alcanza lo más atrasado); sin despiece, los pasos de su ruta.
-    pasos:
-      partesConRuta(flujo).length > 0
+    // Al de Metal, antes de sus pasos, cómo va Madera (sin sus procesos); si no la lleva, nada.
+    pasos: [
+      ...(flujo.otraLinea && flujo.otraLinea.estado !== "no_lleva"
+        ? [
+            {
+              etiqueta: LINEA_LABELS[flujo.otraLinea.linea],
+              estado: flujo.otraLinea.estado,
+              entregado: flujo.otraLinea.entregado,
+            },
+          ]
+        : []),
+      ...(partesConRuta(flujo).length > 0
         ? columnasMueble(flujo).map((c) => {
             const a = avanceColumna(flujo, c);
             return { etiqueta: c.etiqueta, estado: a.estado, entregado: a.muebles };
@@ -297,7 +308,8 @@ export default async function FichaMuebleQrPage({
         : flujo.ruta.map((_, i) => {
             const a = avancePaso(flujo, i);
             return { etiqueta: etiquetaPaso(flujo.ruta, i), estado: a.estado, entregado: a.entregado };
-          }),
+          })),
+    ],
     revisionFinal: resumenFinal
       ? {
           aprobadas: resumenFinal.aprobadas,
@@ -319,10 +331,10 @@ export default async function FichaMuebleQrPage({
   const [equipos, encargados, rechazosLote, rechazosFinal] = asignarAqui
     ? await Promise.all([
         leer(
-          supabase
-            .from("equipos_produccion")
-            .select("id, nombre, encargado, es_planta, procesos, activo")
-            .eq("activo", true)
+          (linea
+            ? supabase.from("equipos_produccion").select("*").eq("activo", true).eq("linea", linea)
+            : supabase.from("equipos_produccion").select("*").eq("activo", true)
+          )
             .order("es_planta", { ascending: false })
             .order("nombre")
             .returns<EquipoProduccion[]>(),
@@ -513,6 +525,7 @@ export default async function FichaMuebleQrPage({
     ) : null;
 
   return (
+    <CatalogoProcesos catalogo={catalogo} lineaUsuario={linea}>
     <main className="mx-auto flex w-full max-w-md flex-col gap-4 p-4 sm:p-6">
       <header className="flex flex-col gap-0.5">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
@@ -617,5 +630,6 @@ export default async function FichaMuebleQrPage({
         <LineaTiempoMueble eventos={eventos} />
       </section>
     </main>
+    </CatalogoProcesos>
   );
 }

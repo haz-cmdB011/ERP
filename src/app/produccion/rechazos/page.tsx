@@ -4,15 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { leer } from "@/lib/supabase/leer";
 import { getPerfilActual, puedeEditarProduccion } from "@/lib/auth/get-perfil";
 import { nombreCategoria } from "@/lib/calidad/categorias";
-import {
-  ESTADO_ASIGNACION_LABELS,
-  PROCESO_LABELS,
-  formatoFecha,
-  hoyMexico,
-  type AsignacionResumen,
-  type EquipoProduccion,
-  type Proceso,
-} from "@/lib/produccion/asignaciones";
+import { ESTADO_ASIGNACION_LABELS, formatoFecha, hoyMexico, type AsignacionResumen, type EquipoProduccion, type Proceso } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 import { formatoFechaDMA } from "@/lib/resumen/entrega";
 import { DIAS_SIN_REASIGNAR, diasEsperando } from "@/lib/produccion/detenidos";
 import EstadoVacio from "@/components/estado-vacio";
@@ -300,7 +293,7 @@ export default async function RechazosPage() {
                         </strong>{" "}
                         por reasignar
                         {Number(r.reasignado) > 0 ? ` (de ${Number(r.cantidad)} rechazadas)` : ""} · lo entregó{" "}
-                        {r.equipo} ({PROCESO_LABELS[r.proceso]}) el {formatoFecha(r.fecha_entrega)}
+                        {r.equipo} ({nombreProceso(r.proceso)}) el {formatoFecha(r.fecha_entrega)}
                       </p>
                       <p className="mt-1 text-sm text-slate-700">
                         {nombreCategoria(r.categoria) && (
@@ -361,7 +354,7 @@ export default async function RechazosPage() {
                     )}
                   </p>
                   <p className="text-sm text-slate-600">
-                    {PROCESO_LABELS[r.proceso]} · {r.equipo}
+                    {nombreProceso(r.proceso)} · {r.equipo}
                   </p>
                   <ul className="mt-2 flex flex-col gap-1 text-sm">
                     {r.partes.map((p) => (
@@ -432,7 +425,7 @@ export default async function RechazosPage() {
                           {pendiente} {unidad}
                         </strong>{" "}
                         {r.siguiente_parte ? `de "${r.siguiente_parte}" ` : ""}por reasignar en el paso {orden} (
-                        {PROCESO_LABELS[proceso]})
+                        {nombreProceso(proceso)})
                         {orden !== r.paso_orden ? ` · Calidad lo regresó al paso ${r.paso_orden}` : ""}
                       </p>
                       {!r.paso_retirado && listo < pendiente && (

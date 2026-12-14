@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { avisar } from "@/components/avisos";
-import { PROCESO_LABELS, type Proceso } from "@/lib/produccion/asignaciones";
+import { type Proceso } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 import type { LineaDespiece } from "@/lib/produccion/despiece";
 
 // El "Pasa por" de una parte del despiece, desde el panel de asignación (el mismo dato que el
@@ -78,7 +79,7 @@ export default function PasaPorParte({
               si ? "border-slate-300 bg-white text-slate-800" : "border-dashed border-slate-300 text-slate-400 line-through"
             } ${editable && !ultimo ? "hover:border-sky-400" : "cursor-default"}`}
           >
-            {PROCESO_LABELS[p]}
+            {nombreProceso(p)}
           </button>
         );
       })}
