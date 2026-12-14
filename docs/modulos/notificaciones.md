@@ -40,8 +40,9 @@ esconde sola si la base aún no tiene la tabla. **Al celular** (`despacharAvisos
 reclama con un UPDATE los avisos recientes (15 min) de quien llama y los manda al personal del área (administrador y
 trabajador, NO al desarrollador, y sin quien lo provocó) o a la persona del aviso; lo llaman `liberar` y `entregas` y,
 para lo que nace de una función directa (Calidad, recibos), la propia lectura de la campanita. Lógica pura y pruebas en
-`avisos.ts`. **Falta**: poner las llaves VAPID en Vercel (sin ellas los avisos salen en la campanita pero no al
-celular). **Limpieza** (migración
+`avisos.ts`. **Llaves VAPID**: puestas en Vercel (Production) el 14 dic 2026 y comprobado que llega la notificación
+del sistema; cada persona debe activarlas una vez por aparato. Si se cambian las llaves, las suscripciones guardadas
+dejan de servir y hay que *Desactivar* y *Activar* otra vez (ver `docs/operacion.md`). **Limpieza** (migración
 `limpieza_avisos_viejos`): `limpiar_avisos()` borra los avisos de más de 60 días (la campanita muestra 30; sus marcas de
 leído se van en cascada y las claves de los recordatorios llevan el día, así que no se regeneran); la llama
 `despacharRecordatorios` tras `generar_recordatorios` (sin pg_cron) y, si falla, solo deja aviso en la consola.
