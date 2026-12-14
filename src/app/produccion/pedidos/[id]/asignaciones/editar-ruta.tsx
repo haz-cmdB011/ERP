@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
 import { mensajeErrorRpc, type Proceso } from "@/lib/produccion/asignaciones";
-import { useLineaUsuario } from "@/components/catalogo-procesos";
+import { useAgregaPasosMetal, useLineaUsuario } from "@/components/catalogo-procesos";
 import { LINEA_LABELS, lineasVisibles, nombreProceso, type Linea } from "@/lib/produccion/procesos";
 import {
   MAX_PASOS,
@@ -79,6 +79,10 @@ export default function EditarRuta({
   const router = useRouter();
   const lineaUsuario = useLineaUsuario();
   const lineas = lineasVisibles(lineaUsuario);
+  // El administrador de Madera puede sumar pasos de Metal al mueble ya liberado (solo agregar, al final de Metal).
+  const agregaMetal = useAgregaPasosMetal() && lineaUsuario === "madera" && !parte && !alElegir;
+  const procesosMetal = agregaMetal ? procesosParaRuta(["metal"]) : [];
+  const [metalNuevos, setMetalNuevos] = useState<Proceso[]>([]);
   const [abierto, setAbierto] = useState(false);
   const [pasos, setPasos] = useState<PasoEditable[]>([]);
   const [enviando, setEnviando] = useState(false);
@@ -91,6 +95,7 @@ export default function EditarRuta({
     setPasos(
       ruta.map((p, i) => ({ ...p, clave: p.id ?? nuevaClave(), bloqueado: bloqueados[i] ?? false }))
     );
+    setMetalNuevos([]);
     setError(null);
     setAbierto(true);
   }
@@ -116,20 +121,41 @@ export default function EditarRuta({
     setEnviando(true);
     setError(null);
     // Con línea, solo la suya: la base reemplaza esa línea y deja la otra como está.
-    const { error } = await createClient().rpc("guardar_ruta_produccion", {
+    const { data: nuevaVersion, error } = await createClient().rpc("guardar_ruta_produccion", {
       p_item_id: itemId,
       p_pasos: pasosParaGuardar(lineaUsuario ? pasosDeLinea(pasos, lineaUsuario) : pasos),
       p_version_esperada: version,
       p_parte_id: parte?.id ?? null,
       ...(lineaUsuario ? { p_linea: lineaUsuario } : {}),
     });
-    setEnviando(false);
     if (error) {
+      setEnviando(false);
       setError(mensajeErrorRpc(error.message));
       return;
     }
+    // Los pasos de Metal van después, sobre la versión que acaba de dejar la ruta de Madera.
+    if (metalNuevos.length > 0) {
+      const { error: errorMetal } = await createClient().rpc("agregar_pasos_metal_produccion", {
+        p_item_id: itemId,
+        p_procesos: metalNuevos,
+        p_version_esperada: nuevaVersion,
+      });
+      if (errorMetal) {
+        setEnviando(false);
+        setError(`La ruta de Madera se guardó, pero los pasos de Metal no: ${mensajeErrorRpc(errorMetal.message)}`);
+        router.refresh();
+        return;
+      }
+    }
+    setEnviando(false);
     setAbierto(false);
-    avisar(parte ? `Ruta de "${parte.descripcion}" guardada` : "Ruta del mueble guardada");
+    avisar(
+      metalNuevos.length > 0
+        ? `Ruta guardada; a Metal se agregó ${metalNuevos.map(nombreProceso).join(" → ")}`
+        : parte
+          ? `Ruta de "${parte.descripcion}" guardada`
+          : "Ruta del mueble guardada"
+    );
     if (alGuardar) alGuardar();
     else router.refresh();
   }
@@ -176,6 +202,53 @@ export default function EditarRuta({
                 onAgregar={(p) => agregar(linea, p)}
               />
             ))}
+            {agregaMetal && (
+              <section className="flex flex-col gap-2 rounded-lg border border-dashed border-slate-300 p-3">
+                <h3 className="text-sm font-semibold text-slate-800">Agregar a Metal</h3>
+                <p className="text-xs text-slate-500">
+                  Si este mueble necesita un proceso de Metal, agrégalo aquí: se suma al final de su ruta de Metal y lo
+                  asigna el área de Metal.
+                </p>
+                {metalNuevos.length > 0 && (
+                  <ol className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {metalNuevos.map((p, i) => (
+                      <li
+                        key={`${p}-${i}`}
+                        className="flex items-center gap-1 rounded-full border border-slate-300 bg-white py-0.5 pl-2.5 pr-1 font-medium text-slate-800"
+                      >
+                        {nombreProceso(p)}
+                        <button
+                          type="button"
+                          onClick={() => setMetalNuevos((l) => l.filter((_, j) => j !== i))}
+                          disabled={enviando}
+                          aria-label={`No agregar ${nombreProceso(p)}`}
+                          className="rounded-full px-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {procesosMetal.length === 0 ? (
+                  <p className="text-xs text-slate-500">No hay procesos activos de Metal.</p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {procesosMetal.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setMetalNuevos((l) => [...l, p])}
+                        disabled={enviando || metalNuevos.length >= MAX_PASOS}
+                        className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
+                      >
+                        + {nombreProceso(p)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
             {error && (
               <p className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p>
             )}
@@ -281,7 +354,7 @@ function CarrilRuta({
       )}
       {procesos.length === 0 ? (
         <p className="text-xs text-slate-500">
-          No hay procesos activos de esta línea. Se dan de alta en Equipos → Procesos.
+          No hay procesos activos de esta línea. Se dan de alta en la pestaña Procesos.
         </p>
       ) : (
         <div className="flex flex-wrap items-center gap-2">

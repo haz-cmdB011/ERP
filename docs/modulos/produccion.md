@@ -75,6 +75,11 @@ Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-
   lo que se **escribe** (asignar, entregar, rutas, equipos, procesos) lo revisa la base con `puede_operar_linea`.
 - **Guardar la ruta**: `guardar_ruta_produccion` recibe `p_linea`; un usuario con línea solo reemplaza la suya y la
   otra se conserva (la primera vez que alguien con línea guarda la ruta, la otra línea arranca con su ruta sugerida: migración `20261210151546_ruta_siembra_otra_linea`). Máximo 12 pasos por línea.
+- **Agregar pasos de Metal desde Madera**: un mueble de Madera a veces necesita sobre la marcha un proceso de Metal. El
+  desarrollador y los **administradores de Madera** (Rubén) lo agregan en "Agregar a Metal" del editor de ruta (mueble ya
+  liberado; se guarda después de su Madera). `agregar_pasos_metal_produccion` solo AGREGA al final del carril de Metal
+  (`puede_agregar_pasos_metal`); quitar, mover y asignar sigue siendo del área de Metal, y Metal no agrega pasos de Madera
+  (migración `20261214143343_agregar_pasos_otra_linea`).
 - **Cobro**: los procesos de Metal no se cobran (ver `docs/modulos/estimaciones.md`).
 - Para deshacer la migración, la lista está comentada al final de su archivo.
 

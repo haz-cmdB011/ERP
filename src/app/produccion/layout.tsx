@@ -47,7 +47,12 @@ export default async function ProduccionLayout({
 
   // El catálogo de procesos (Madera y Metal) y la línea de quien ve, para las etiquetas y listas.
   return (
-    <CatalogoProcesos catalogo={catalogo} lineaUsuario={lineaDePerfil(perfil)}>
+    <CatalogoProcesos
+      catalogo={catalogo}
+      lineaUsuario={lineaDePerfil(perfil)}
+      // Igual que puede_agregar_pasos_metal en la base (que es la que decide).
+      agregaPasosMetal={perfil?.rol === "administrador" && lineaDePerfil(perfil) === "madera"}
+    >
     <ResumenMenuProvider>
     <div className="min-h-screen">
       <AreaNav
