@@ -161,7 +161,7 @@ conocidas. Al cambiarlo, actualizar ese archivo, no este.
 - **Celular e instalación** (`docs/modulos/interfaz.md`): zona de toque de 44 px (un control dentro de otro no la
   recibe: si es chico, se agranda en su pantalla), `required` en campos obligatorios y `title` en un botón apagado
   con el porqué, fichas imprimibles con `@container` y no con `sm:`; instalación desde `/instalar`.
-- **Notificaciones y avisos** (`docs/modulos/notificaciones.md`): Web Push (faltan las llaves VAPID en Vercel) y
+- **Notificaciones y avisos** (`docs/modulos/notificaciones.md`): Web Push (llaves VAPID ya puestas en Vercel desde el 14 dic 2026) y
   avisos por área que nacen de **triggers** de la base, nunca de la pantalla; un aviso que falla nunca frena el hecho.
 - **Capturas sin conexión** (`docs/modulos/sin-conexion.md`): la entrega y el despiece de Producción van por la
   cola; otra captura solo si su ruta acepta `claveEnvio` y repetirla no duplica nada.
