@@ -80,6 +80,10 @@ Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-
   liberado; se guarda después de su Madera). `agregar_pasos_metal_produccion` solo AGREGA al final del carril de Metal
   (`puede_agregar_pasos_metal`); quitar, mover y asignar sigue siendo del área de Metal, y Metal no agrega pasos de Madera
   (migración `20261214143343_agregar_pasos_otra_linea`).
+- **Crear sobre la marcha**: al asignar, si no hay equipos del proceso (o falta uno), "Crear equipo aquí" lo da de alta
+  con ese proceso y su línea y lo deja elegido (`asignaciones/crear-equipo-rapido.tsx`, en el modal de un mueble y en
+  el de varios). En el editor de ruta, "+ Nuevo proceso de Madera/Metal" lo crea en el catálogo y lo agrega como paso.
+  Lo demás (encargado, más procesos, orden, desactivar) se ajusta en Equipos y Procesos; la base decide quién puede.
 - **Cobro**: los procesos de Metal no se cobran (ver `docs/modulos/estimaciones.md`).
 - Para deshacer la migración, la lista está comentada al final de su archivo.
 

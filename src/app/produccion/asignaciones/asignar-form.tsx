@@ -18,6 +18,7 @@ import Modal, {
   estiloEtiqueta,
 } from "./modal";
 import CampoEncargado from "./campo-encargado";
+import CrearEquipoRapido from "./crear-equipo-rapido";
 
 import { type OpcionPaso, type RutasAsignar } from "@/lib/produccion/flujo-mueble";
 
@@ -42,7 +43,7 @@ export default function AsignarForm({
   descripcion,
   unidad,
   rutas,
-  equipos,
+  equipos: equiposServidor,
   encargados,
   faltaDespiece = false,
   inicial,
@@ -66,6 +67,9 @@ export default function AsignarForm({
   titulo?: string;
 }) {
   const router = useRouter();
+  // Los equipos creados ahí mismo (CrearEquipoRapido) se suman hasta que la página recarga con ellos.
+  const [creados, setCreados] = useState<EquipoProduccion[]>([]);
+  const equipos = [...equiposServidor, ...creados.filter((c) => !equiposServidor.some((e) => e.id === c.id))];
   // Lo que se puede elegir: cada parte con ruta y el mueble completo si su ruta tiene pasos.
   const opciones = [
     ...rutas.partes
@@ -295,6 +299,19 @@ export default function AsignarForm({
                 ))}
               </select>
             </label>
+            {proceso && (
+              <CrearEquipoRapido
+                key={proceso}
+                proceso={proceso}
+                hayEquipos={equiposDelProceso.length > 0}
+                disabled={enviando}
+                alCrear={(nuevo) => {
+                  setCreados((l) => [...l, nuevo]);
+                  setEquipoId(nuevo.id);
+                  router.refresh();
+                }}
+              />
+            )}
             <CampoEncargado
               valor={encargado}
               onCambio={setEncargado}

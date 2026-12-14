@@ -6,7 +6,14 @@ import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
 import { mensajeErrorRpc, type Proceso } from "@/lib/produccion/asignaciones";
 import { useAgregaPasosMetal, useLineaUsuario } from "@/components/catalogo-procesos";
-import { LINEA_LABELS, lineasVisibles, nombreProceso, type Linea } from "@/lib/produccion/procesos";
+import {
+  LINEA_LABELS,
+  catalogoProcesos,
+  lineasVisibles,
+  nombreProceso,
+  usarCatalogo,
+  type Linea,
+} from "@/lib/produccion/procesos";
 import {
   MAX_PASOS,
   etiquetaPaso,
@@ -191,6 +198,7 @@ export default function EditarRuta({
             {lineas.map((linea) => (
               <CarrilRuta
                 key={linea}
+                linea={linea}
                 titulo={lineas.length > 1 ? LINEA_LABELS[linea] : null}
                 pasos={pasosDeLinea(pasos, linea)}
                 procesos={procesosParaRuta([linea])}
@@ -200,6 +208,7 @@ export default function EditarRuta({
                 onMover={(i, d) => mover(linea, i, d)}
                 onQuitar={(i) => quitar(linea, i)}
                 onAgregar={(p) => agregar(linea, p)}
+                onProcesoCreado={() => router.refresh()}
               />
             ))}
             {agregaMetal && (
@@ -279,6 +288,7 @@ export default function EditarRuta({
 
 // Los pasos de una línea con sus botones (subir, bajar, quitar y agregar sus procesos).
 function CarrilRuta({
+  linea,
   titulo,
   pasos,
   procesos,
@@ -287,7 +297,9 @@ function CarrilRuta({
   onMover,
   onQuitar,
   onAgregar,
+  onProcesoCreado,
 }: {
+  linea: Linea;
   // "Madera" o "Metal" cuando se ven las dos; null con una sola.
   titulo: string | null;
   pasos: PasoEditable[];
@@ -297,6 +309,8 @@ function CarrilRuta({
   onMover: (i: number, d: -1 | 1) => void;
   onQuitar: (i: number) => void;
   onAgregar: (p: Proceso) => void;
+  // Se creó un proceso nuevo en el catálogo (para recargar el catálogo del servidor).
+  onProcesoCreado: () => void;
 }) {
   const lleno = pasos.length >= MAX_PASOS;
   return (
@@ -352,27 +366,133 @@ function CarrilRuta({
           ))}
         </ol>
       )}
-      {procesos.length === 0 ? (
-        <p className="text-xs text-slate-500">
-          No hay procesos activos de esta línea. Se dan de alta en la pestaña Procesos.
-        </p>
-      ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-600">Agregar paso:</span>
-          {procesos.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => onAgregar(p)}
-              disabled={lleno || enviando}
-              className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
-            >
-              + {nombreProceso(p)}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-slate-600">
+          {procesos.length === 0 ? "No hay procesos activos de esta línea." : "Agregar paso:"}
+        </span>
+        {procesos.map((p) => (
+          <button
+            key={p}
+            type="button"
+            onClick={() => onAgregar(p)}
+            disabled={lleno || enviando}
+            className="rounded-full border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 hover:border-slate-400 disabled:opacity-40"
+          >
+            + {nombreProceso(p)}
+          </button>
+        ))}
+        <NuevoProceso
+          linea={linea}
+          disabled={lleno || enviando}
+          alCrear={(clave) => {
+            onAgregar(clave);
+            onProcesoCreado();
+          }}
+        />
+      </div>
       {lleno && <p className="text-xs text-slate-500">Cada línea llega a {MAX_PASOS} pasos como máximo.</p>}
     </section>
+  );
+}
+
+// Crea un proceso de la línea ahí mismo, desde la ruta, y lo agrega como paso. Queda en el catálogo (pestaña
+// Procesos) al final de su línea; se renombra, ordena o desactiva allá. La base decide quién puede crearlo
+// (guardar_proceso_produccion: Producción y su línea) y rechaza un nombre repetido.
+function NuevoProceso({
+  linea,
+  disabled,
+  alCrear,
+}: {
+  linea: Linea;
+  disabled: boolean;
+  alCrear: (clave: string) => void;
+}) {
+  const [abierto, setAbierto] = useState(false);
+  const [nombre, setNombre] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function crear() {
+    const limpio = nombre.trim();
+    if (!limpio) return setError("Escribe el nombre del proceso.");
+    setEnviando(true);
+    setError(null);
+    const { data, error } = await createClient().rpc("guardar_proceso_produccion", {
+      p_clave: null,
+      p_nombre: limpio,
+      p_linea: linea,
+      p_activo: true,
+    });
+    setEnviando(false);
+    if (error || typeof data !== "string") {
+      setError(error ? mensajeErrorRpc(error.message) : "No se pudo crear el proceso.");
+      return;
+    }
+    // Se suma al catálogo de esta pestaña para que su nombre salga ya; al recargar llega el de la base.
+    const otros = catalogoProcesos();
+    const orden = Math.max(0, ...otros.filter((p) => p.linea === linea).map((p) => p.orden)) + 1;
+    usarCatalogo([...otros, { clave: data, nombre: limpio, linea, orden, activo: true, es_base: false }]);
+    setAbierto(false);
+    setNombre("");
+    avisar(`Proceso "${limpio}" creado y agregado a la ruta`);
+    alCrear(data);
+  }
+
+  if (!abierto) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setNombre("");
+          setError(null);
+          setAbierto(true);
+        }}
+        disabled={disabled}
+        className="rounded-full border border-dashed border-slate-300 px-3 py-1 text-xs font-medium text-slate-600 hover:border-slate-500 hover:text-slate-900 disabled:opacity-40"
+      >
+        + Nuevo proceso de {LINEA_LABELS[linea]}
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex w-full flex-col gap-2 rounded-lg border border-slate-300 bg-slate-50 p-2">
+      <input
+          type="text"
+          autoFocus
+          maxLength={60}
+          placeholder={`Nombre del proceso de ${LINEA_LABELS[linea]}`}
+          aria-label={`Nombre del proceso nuevo de ${LINEA_LABELS[linea]}`}
+          value={nombre}
+          onChange={(e) => setNombre(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void crear();
+            }
+          }}
+          className="min-h-11 w-full rounded-lg border border-slate-300 px-3 text-sm"
+        />
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => setAbierto(false)}
+          disabled={enviando}
+          className="min-h-11 rounded-lg px-3 text-sm text-slate-600 hover:bg-slate-100"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={crear}
+          disabled={enviando || !nombre.trim()}
+          title={!nombre.trim() ? "Escribe el nombre del proceso" : undefined}
+          className="min-h-11 rounded-lg bg-slate-900 px-3 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-40"
+        >
+          {enviando ? "Creando…" : "Crear y agregar"}
+        </button>
+      </div>
+      {error && <p className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-700">{error}</p>}
+    </div>
   );
 }
