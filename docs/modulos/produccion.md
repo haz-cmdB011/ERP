@@ -52,6 +52,41 @@ es que el Armado con solo el modelo es el del mueble completo (el ensamble) y co
   veces lo lleva) (mínimo 1; `veces_proceso_ruta`, migraciones `recibos_procesos_repetidos` y `rutas_por_parte`). Componentes y Electrificación siguen 1×. Lo usan el control al
   guardar el renglón, el campo Modelo de la captura y "PM contra cobrado" (`cantidad_pm_acabados/armado`).
 
+## Líneas Madera y Metal
+
+Migración `20261210141535_lineas_madera_metal` (aplicada en la base el 2026-12-10, antes de fusionar, para probar Metal).
+
+- **Catálogo de procesos** (`procesos_produccion`): cada proceso es de una línea. Los 4 de siempre (Armado,
+  Superficie Sólida, Barniz, Electrificación) son de Madera con `es_base`; los de Metal se dan de alta desde la app
+  en la pestaña **Procesos** de Producción (`/produccion/procesos`, con apartados Madera y Metal; la dirección vieja `/produccion/equipos/procesos` redirige ahí; RPC `guardar_proceso_produccion`), no en el código. Uno que ya se usó (ruta, asignación, equipo o despiece) no se borra: se desactiva. Uno que nunca se usó se puede eliminar (RPC `eliminar_proceso_produccion`, migración `20261210150205`; la auditoría usa el `id` del proceso desde `20261210143707`).
+  En el código, `src/lib/produccion/procesos.ts` guarda el catálogo (servidor: `catalogoDeLaPeticion`; navegador:
+  `<CatalogoProcesos>` en los layouts de Producción, Calidad, Planeación y en `/q`). Sin la tabla quedan los 4 de base.
+- **Usuarios**: `perfiles.linea_produccion` (madera/metal) la llevan el administrador y el trabajador de Producción
+  (se elige en Administración → Usuarios). El desarrollador no tiene línea y ve las dos.
+- **Equipos**: `equipos_produccion.linea`; un equipo solo hace procesos de su línea (trigger).
+- **Ruta en dos carriles**: la ruta del mueble es una lista, pero cada paso es de la línea de su proceso. El paso
+  anterior de un paso es el anterior **de su misma línea** (Metal no espera a Barniz). La revisión final espera el
+  último paso de cada línea. Se guarda Madera primero y Metal después.
+- **Ruta sugerida**: Madera como siempre, salvo un mueble solo METAL (si ya hay procesos de Metal); METAL e HÍBRIDO
+  agregan los procesos activos de Metal.
+- **Quién ve qué**: inicio, panel, carrito, asignaciones del PM, QR, equipos y exportar Excel muestran solo la línea
+  del usuario (`filtrarFlujoPorLinea`, `llevaLinea`). El de Metal ve además "Madera: completada / en proceso". Madera
+  no ve nada de Metal. **La lectura en la base sigue siendo `is_staff()`**: el filtro de lo que se ve está en la app;
+  lo que se **escribe** (asignar, entregar, rutas, equipos, procesos) lo revisa la base con `puede_operar_linea`.
+- **Guardar la ruta**: `guardar_ruta_produccion` recibe `p_linea`; un usuario con línea solo reemplaza la suya y la
+  otra se conserva (la primera vez que alguien con línea guarda la ruta, la otra línea arranca con su ruta sugerida: migración `20261210151546_ruta_siembra_otra_linea`). Máximo 12 pasos por línea.
+- **Agregar pasos de Metal desde Madera**: un mueble de Madera a veces necesita sobre la marcha un proceso de Metal. El
+  desarrollador y los **administradores de Madera** (Rubén) lo agregan en "Agregar a Metal" del editor de ruta (mueble ya
+  liberado; se guarda después de su Madera). `agregar_pasos_metal_produccion` solo AGREGA al final del carril de Metal
+  (`puede_agregar_pasos_metal`); quitar, mover y asignar sigue siendo del área de Metal, y Metal no agrega pasos de Madera
+  (migración `20261214143343_agregar_pasos_otra_linea`).
+- **Crear sobre la marcha**: al asignar, si no hay equipos del proceso (o falta uno), "Crear equipo aquí" lo da de alta
+  con ese proceso y su línea y lo deja elegido (`asignaciones/crear-equipo-rapido.tsx`, en el modal de un mueble y en
+  el de varios). En el editor de ruta, "+ Nuevo proceso de Madera/Metal" lo crea en el catálogo y lo agrega como paso.
+  Lo demás (encargado, más procesos, orden, desactivar) se ajusta en Equipos y Procesos; la base decide quién puede.
+- **Cobro**: los procesos de Metal no se cobran (ver `docs/modulos/estimaciones.md`).
+- Para deshacer la migración, la lista está comentada al final de su archivo.
+
 ## Inicio de Producción
 
 `/produccion` es el panel de inicio del área (la lista de O.T./PM pasó a `/produccion/pedidos`):
@@ -249,7 +284,7 @@ y una asignación es de una parte (`asignaciones_produccion.parte_id`) o del mue
   (`partesParaEntrega`, `src/lib/produccion/entregas-partes.ts`). Anular esa entrega del mueble no devuelve las piezas.
   **Procesos por parte** (migración `procesos_por_parte`, aplicada el 5 nov 2026): cada línea del
   despiece dice por qué procesos NO pasa (`partes_despiece.procesos_omitidos`, `procesos_omitidos` en la línea; vacío =
-  todos, lo normal; "Pasa por" en el editor, nunca los cuatro omitidos). La entrega por partes de una asignación (que es
+  todos, lo normal; "Pasa por" en el editor, nunca todos omitidos; muestra los procesos de Madera y de Metal a todos, en dos grupos, porque un mueble puede llevar las dos). La entrega por partes de una asignación (que es
   de un proceso) solo ofrece las partes que llevan ese proceso y los muebles completos se cuentan con ellas: el Barniz
   de la puerta no espera al marco si el marco no lleva Barniz.
   **Asignar por partes** (migración `asignar_por_partes`, aplicada el 5 nov 2026; interruptor por mueble,

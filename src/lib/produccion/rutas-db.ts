@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { leer } from "@/lib/supabase/leer";
 import { ErrorLectura, paginarTodo } from "@/lib/supabase/paginar";
-import { esProceso } from "./asignaciones";
+
 import type { PasoRuta } from "./ruta";
 import { MUEBLES_POR_TANDA, enParalelo, tandas } from "./tandas";
 
@@ -87,7 +87,8 @@ export async function cargarRutas(
     }
     for (const p of pasos ?? []) {
       const ruta = mapa.get(p.planeacion_item_id);
-      if (!ruta || !esProceso(p.proceso)) continue;
+      // La base garantiza que el proceso existe (llave a procesos_produccion): no depende del catálogo cargado.
+      if (!ruta || typeof p.proceso !== "string") continue;
       const paso = { id: p.id, proceso: p.proceso };
       if (!p.parte_id) {
         ruta.pasos.push(paso);

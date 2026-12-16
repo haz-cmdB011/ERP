@@ -6,12 +6,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { leer } from "@/lib/supabase/leer";
 import { firmarUrls } from "@/lib/storage/urls-firmadas";
 import { nombreAreaOrigen } from "@/lib/calidad/revision-final";
-import {
-  BUCKET_FOTOS_ENTREGA,
-  PROCESO_LABELS,
-  esProceso,
-  type AsignacionResumen,
-} from "@/lib/produccion/asignaciones";
+import { BUCKET_FOTOS_ENTREGA, type AsignacionResumen } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 import { etiquetaPaso, type PasoRuta } from "@/lib/produccion/ruta";
 import type { DatosLineaTiempo, InformeTiempo } from "./linea-tiempo-mueble";
 import type { CobroMueble } from "./pago-maquilador";
@@ -128,7 +124,7 @@ export async function cargarLineaTiempo(supabase: SupabaseClient, e: Entrada): P
 
   // Nombre de cada paso: "Armado 2" si sigue en la ruta; si ya se quitó, solo el proceso.
   const nombrePaso = new Map<string, string>();
-  for (const p of pasosTodos ?? []) if (esProceso(p.proceso)) nombrePaso.set(p.id, PROCESO_LABELS[p.proceso]);
+  for (const p of pasosTodos ?? []) if (typeof p.proceso === "string") nombrePaso.set(p.id, nombreProceso(p.proceso));
   e.ruta.forEach((p, i) => {
     if (p.id) nombrePaso.set(p.id, etiquetaPaso(e.ruta, i));
   });

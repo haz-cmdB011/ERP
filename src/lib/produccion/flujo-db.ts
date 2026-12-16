@@ -1,10 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revisionFinalActiva } from "@/lib/compartido/ajustes-flujo";
 import { cargarRevisionFinal } from "@/lib/calidad/revision-final";
-import type { AsignacionResumen, Proceso } from "./asignaciones";
-import { admiteElectrificacion } from "./electrificacion";
-import { admiteSuperficieSolida } from "./superficie-solida";
-import { rutasDelFlujo, type MuebleFlujo } from "./flujo-mueble";
+import type { AsignacionResumen } from "./asignaciones";
+import { filtrarFlujoPorLinea, rutasDelFlujo, type MuebleFlujo } from "./flujo-mueble";
+import type { Linea } from "./procesos";
+import { aplicaDeMueble } from "./ruta";
 import { cargarPartes } from "./partes-db";
 import { cargarRutas } from "./rutas-db";
 import { enParalelo, leerEnTandas, tandas } from "./tandas";
@@ -19,14 +19,20 @@ export interface MuebleBase {
   unidad: string | null;
   // El PM del mueble: con él se arma el enlace a su despiece.
   pedido_id?: string | null;
+  // MADERA, METAL, HIBRIDO... (del PM): METAL e HIBRIDO llevan los procesos de Metal en su ruta
+  // sugerida. Omitido = como Madera.
+  tipo_material?: string | null;
 }
 
 // El flujo (ruta, asignaciones, partes, revisión final) de varios muebles a la vez, en el
 // mismo orden en que llegan. Es lo que pintan la pantalla de asignaciones de un PM, el
 // panel de asignación y el carrito. Lee con la sesión de quien consulta: RLS decide qué ve.
+// Con `linea` (un usuario de Madera o de Metal) cada mueble trae solo los pasos y asignaciones
+// de esa línea y, de la otra, solo cómo va (filtrarFlujoPorLinea).
 export async function cargarFlujoMuebles(
   supabase: SupabaseClient,
-  muebles: MuebleBase[]
+  muebles: MuebleBase[],
+  opciones: { linea?: Linea | null } = {}
 ): Promise<MuebleFlujo[]> {
   if (muebles.length === 0) return [];
   const ids = muebles.map((m) => m.id);
@@ -98,16 +104,12 @@ export async function cargarFlujoMuebles(
 
   return muebles.map((m) => {
     const hijos = descripcionesHijos.get(m.id);
-    // Electrificación y Superficie Sólida solo si el mueble o sus componentes las llevan.
-    const aplica: Record<Proceso, boolean> = {
-      armado: true,
-      barniz: true,
-      electrificacion: admiteElectrificacion(m.descripcion, hijos),
-      superficie_solida: admiteSuperficieSolida(m.descripcion, hijos),
-    };
+    // Electrificación y Superficie Sólida solo si el mueble o sus componentes las llevan; Metal,
+    // si el mueble es de METAL o HÍBRIDO.
+    const aplica = aplicaDeMueble(m.descripcion, hijos, m.tipo_material);
     // La ruta del mueble y la de cada parte: las guardadas o, si aún no tienen, las sugeridas.
     const r = rutasDelFlujo(rutas.get(m.id), aplica, partes.get(m.id) ?? []);
-    return {
+    const flujo: MuebleFlujo = {
       id: m.id,
       item_code: m.item_code,
       modelo: m.modelo,
@@ -123,5 +125,6 @@ export async function cargarFlujoMuebles(
       conComponentes: conComponentes.has(m.id),
       despieceHref: m.pedido_id ? `/produccion/pedidos/${m.pedido_id}/despiece/${m.id}` : null,
     };
+    return filtrarFlujoPorLinea(flujo, opciones.linea);
   });
 }

@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { paginarTodo } from "@/lib/supabase/paginar";
 import { cargarFlujoMuebles } from "./flujo-db";
 import { estadoMueble } from "./flujo-mueble";
+import type { Linea } from "./procesos";
 import { MAX_IDS_PANEL, type MuebleDePanel, type TextoBuscableMueble } from "./panel";
 
 interface FilaPanel {
@@ -11,6 +12,7 @@ interface FilaPanel {
   descripcion: string | null;
   cantidad_total: number;
   unidad: string | null;
+  tipo_material: string | null;
   liberado_en: string | null;
   pedido_versiones: {
     pedido_id: string;
@@ -46,7 +48,7 @@ export async function listarLiberadosDePanel(
       let consulta = supabase
         .from("planeacion_items")
         .select(
-          "id, item_code, modelo, descripcion, cantidad_total, unidad, liberado_en, pedido_versiones!inner ( pedido_id, pedidos!inner ( numero_pedido, orden_trabajo, proyectos ( nombre, cliente ) ) )"
+          "id, item_code, modelo, descripcion, cantidad_total, unidad, tipo_material, liberado_en, pedido_versiones!inner ( pedido_id, pedidos!inner ( numero_pedido, orden_trabajo, proyectos ( nombre, cliente ) ) )"
         )
         .eq("tipo_registro", "MO")
         .eq("estado_liberacion", "enviado_a_produccion")
@@ -87,14 +89,17 @@ export async function listarLiberadosDePanel(
   });
 }
 
-// El flujo (ruta, asignaciones, avance) de los muebles que se le pasen, con su estado.
+// El flujo (ruta, asignaciones, avance) de los muebles que se le pasen, con su estado. Con
+// `linea`, solo lo de esa línea (usuario de Madera o de Metal).
 export async function cargarMueblesDePanel(
   supabase: SupabaseClient,
-  liberados: MuebleLiberado[]
+  liberados: MuebleLiberado[],
+  opciones: { linea?: Linea | null } = {}
 ): Promise<MuebleDePanel[]> {
   const flujos = await cargarFlujoMuebles(
     supabase,
-    liberados.map((x) => ({ ...x.fila, pedido_id: x.pedidoId || null }))
+    liberados.map((x) => ({ ...x.fila, pedido_id: x.pedidoId || null })),
+    opciones
   );
 
   return liberados.map((x, i) => ({

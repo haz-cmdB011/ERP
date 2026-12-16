@@ -11,14 +11,17 @@
 // Cada línea dice cuántas piezas lleva UN mueble; para varios muebles se
 // multiplica por la cantidad del padre (totalLinea).
 
-import { PROCESOS, type Proceso } from "./asignaciones";
+import type { Proceso } from "./asignaciones";
+import { catalogoProcesos, clavesActivas } from "./procesos";
 import { descripcionIncluyeIluminacion, descripcionMencionaElectrificacion } from "./electrificacion";
 
 // Los procesos que la parte NO lleva (migración procesos_por_parte). Vacío = los lleva todos,
 // que es lo normal; solo se marca lo específico (la puerta lleva Barniz y el marco no).
 export function procesosOmitidosValidos(valor: unknown): Proceso[] {
   if (!Array.isArray(valor)) return [];
-  return PROCESOS.filter((p) => valor.includes(p));
+  return catalogoProcesos()
+    .map((p) => p.clave)
+    .filter((p) => valor.includes(p));
 }
 
 export interface PadreDespiece {
@@ -370,7 +373,7 @@ export function validarLineas(lineas: LineaDespiece[]): string | null {
     if (l.porcentaje != null && (l.porcentaje < 0 || l.porcentaje > 100)) {
       return `Línea ${n}: el porcentaje debe estar entre 0 y 100.`;
     }
-    if ((l.procesos_omitidos?.length ?? 0) >= PROCESOS.length) {
+    if (clavesActivas().every((p) => l.procesos_omitidos?.includes(p))) {
       return `Línea ${n}: la parte debe pasar al menos por un proceso.`;
     }
     if (l.hijo_id) {

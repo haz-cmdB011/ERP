@@ -4,9 +4,9 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
+import { useLineaUsuario } from "@/components/catalogo-procesos";
+import { lineasVisibles, nombreProceso, procesosDeLineas } from "@/lib/produccion/procesos";
 import {
-  PROCESO_LABELS,
-  PROCESOS,
   hoyMexico,
   encargadosDeEquipo,
   mensajeErrorRpc,
@@ -21,6 +21,7 @@ import Modal, {
   estiloEtiqueta,
 } from "./modal";
 import CampoEncargado from "./campo-encargado";
+import CrearEquipoRapido from "./crear-equipo-rapido";
 
 export interface MuebleParaLote {
   id: string;
@@ -50,7 +51,7 @@ const MOTIVO_DESHACER = "Deshecha por quien la creó (asignación en lote).";
 // asignaciones recién creadas.
 export default function AsignarLote({
   muebles,
-  equipos,
+  equipos: equiposServidor,
   encargados,
   etiqueta = "Asignar varios a un equipo",
   discreto = false,
@@ -68,6 +69,12 @@ export default function AsignarLote({
   alTerminar?: (idsAsignados: string[]) => void;
 }) {
   const router = useRouter();
+  // Los equipos creados ahí mismo (CrearEquipoRapido) se suman hasta que la página recarga con ellos.
+  const [creados, setCreados] = useState<EquipoProduccion[]>([]);
+  const equipos = useMemo(
+    () => [...equiposServidor, ...creados.filter((c) => !equiposServidor.some((e) => e.id === c.id))],
+    [equiposServidor, creados]
+  );
   const [abierto, setAbierto] = useState(false);
   const [proceso, setProceso] = useState<Proceso>("armado");
   const [equipoId, setEquipoId] = useState("");
@@ -79,25 +86,29 @@ export default function AsignarLote({
   const [progreso, setProgreso] = useState<{ hecho: number; total: number } | null>(null);
   const [fallos, setFallos] = useState<Fallo[]>([]);
 
-  const candidatos = useMemo(() => muebles.filter((m) => m.disponible[proceso] > 0), [muebles, proceso]);
+  const lineaUsuario = useLineaUsuario();
+  // Los procesos de la línea de quien asigna (el desarrollador ve los de las dos).
+  const procesos = procesosDeLineas(lineasVisibles(lineaUsuario)).map((p) => p.clave);
+  const hayDe = (m: MuebleParaLote, p: Proceso) => (m.disponible[p] ?? 0) > 0;
+  const candidatos = useMemo(() => muebles.filter((m) => (m.disponible[proceso] ?? 0) > 0), [muebles, proceso]);
   const equiposDelProceso = useMemo(
     () => equipos.filter((e) => e.activo && e.procesos.includes(proceso)),
     [equipos, proceso]
   );
-  const procesosConTrabajo = PROCESOS.filter((p) => muebles.some((m) => m.disponible[p] > 0));
+  const procesosConTrabajo = procesos.filter((p) => muebles.some((m) => hayDe(m, p)));
   const nombreDe = (id: string) => {
     const m = muebles.find((x) => x.id === id);
     return m ? `${m.item_code}${m.modelo ? ` · ${m.modelo}` : ""}` : id;
   };
 
   function abrir() {
-    const inicial = procesosConTrabajo[0] ?? "armado";
+    const inicial = procesosConTrabajo[0] ?? procesos[0] ?? "armado";
     setProceso(inicial);
     setEquipoId("");
     setFecha(hoyMexico());
     setNotas("");
     setEncargado("");
-    setSeleccion(new Set(muebles.filter((m) => m.disponible[inicial] > 0).map((m) => m.id)));
+    setSeleccion(new Set(muebles.filter((m) => hayDe(m, inicial)).map((m) => m.id)));
     setFallos([]);
     setProgreso(null);
     setAbierto(true);
@@ -105,7 +116,7 @@ export default function AsignarLote({
 
   function cambiarProceso(p: Proceso) {
     setProceso(p);
-    setSeleccion(new Set(muebles.filter((m) => m.disponible[p] > 0).map((m) => m.id)));
+    setSeleccion(new Set(muebles.filter((m) => hayDe(m, p)).map((m) => m.id)));
     if (!equipos.some((e) => e.id === equipoId && e.procesos.includes(p))) setEquipoId("");
     setFallos([]);
   }
@@ -211,8 +222,8 @@ export default function AsignarLote({
           <form onSubmit={enviar} className="flex flex-col gap-3">
             <fieldset className="grid grid-cols-2 gap-2">
               <legend className="mb-1 text-sm font-medium text-slate-700">Proceso</legend>
-              {PROCESOS.map((p) => {
-                const hay = muebles.filter((m) => m.disponible[p] > 0).length;
+              {procesos.map((p) => {
+                const hay = muebles.filter((m) => hayDe(m, p)).length;
                 return (
                   <label
                     key={p}
@@ -229,7 +240,7 @@ export default function AsignarLote({
                         disabled={hay === 0 || enviando}
                         onChange={() => cambiarProceso(p)}
                       />
-                      {PROCESO_LABELS[p]}
+                      {nombreProceso(p)}
                     </span>
                     <span className="text-xs text-slate-500">
                       {hay} mueble{hay === 1 ? "" : "s"} por asignar
@@ -259,6 +270,17 @@ export default function AsignarLote({
                 ))}
               </select>
             </label>
+            <CrearEquipoRapido
+              key={proceso}
+              proceso={proceso}
+              hayEquipos={equiposDelProceso.length > 0}
+              disabled={enviando}
+              alCrear={(nuevo) => {
+                setCreados((l) => [...l, nuevo]);
+                setEquipoId(nuevo.id);
+                router.refresh();
+              }}
+            />
 
             <CampoEncargado
               valor={encargado}
@@ -325,7 +347,7 @@ export default function AsignarLote({
                 ))}
                 {candidatos.length === 0 && (
                   <li className="px-3 py-3 text-sm text-slate-500">
-                    Ya está asignado todo el {PROCESO_LABELS[proceso].toLowerCase()}.
+                    Ya está asignado todo el {nombreProceso(proceso).toLowerCase()}.
                   </li>
                 )}
               </ul>

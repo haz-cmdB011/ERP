@@ -4,15 +4,8 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { avisar } from "@/components/avisos";
-import {
-  PROCESO_LABELS,
-  hoyMexico,
-  leerCantidad,
-  leerFecha,
-  mensajeErrorRpc,
-  type EquipoProduccion,
-  type Proceso,
-} from "@/lib/produccion/asignaciones";
+import { hoyMexico, leerCantidad, leerFecha, mensajeErrorRpc, type EquipoProduccion, type Proceso } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 import Modal, {
   estiloBotonPrimario,
   estiloBotonSecundario,
@@ -105,13 +98,13 @@ export default function ReasignarRetrabajo({
       {abierto && (
         <Modal
           titulo={`Reasignar retrabajo · ${folio}`}
-          subtitulo={`${descripcion} · ${PROCESO_LABELS[proceso]}`}
+          subtitulo={`${descripcion} · ${nombreProceso(proceso)}`}
           onCerrar={() => !enviando && setAbierto(false)}
         >
           <form onSubmit={enviar} className="flex flex-col gap-3">
             {opciones.length === 0 ? (
               <p className="text-sm text-rose-700">
-                No hay equipos activos de {PROCESO_LABELS[proceso].toLowerCase()}. Da uno de alta en Equipos.
+                No hay equipos activos de {nombreProceso(proceso).toLowerCase()}. Da uno de alta en Equipos.
               </p>
             ) : (
               <label className={estiloEtiqueta}>

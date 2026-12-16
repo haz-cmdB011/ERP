@@ -7,7 +7,9 @@ import {
   quitarDelCarrito,
   type ItemCarrito,
 } from "./carrito";
-import { esProceso, type Proceso } from "./asignaciones";
+import type { Proceso } from "./asignaciones";
+
+const pareceClaveProceso = (v: unknown): v is Proceso => typeof v === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(v);
 
 // Carrito en el propio aparato (localStorage): sobrevive a cambiar de PM u O.T.
 // y a recargar. Es por aparato y por navegador; no se comparte entre personas.
@@ -88,7 +90,9 @@ function leerRutas(): Record<string, Proceso[]> {
     if (!crudo || typeof crudo !== "object" || Array.isArray(crudo)) return SIN_RUTAS;
     const limpio: Record<string, Proceso[]> = {};
     for (const [id, lista] of Object.entries(crudo)) {
-      if (Array.isArray(lista) && lista.length > 0 && lista.every(esProceso)) limpio[id] = lista;
+      // Solo la forma de la clave: el catálogo puede no estar cargado aún al leer, y al liberar
+      // el servidor revisa cada proceso contra el catálogo.
+      if (Array.isArray(lista) && lista.length > 0 && lista.every(pareceClaveProceso)) limpio[id] = lista;
     }
     return limpio;
   } catch {

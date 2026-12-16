@@ -3,8 +3,9 @@ import { leer } from "@/lib/supabase/leer";
 import type { Proceso } from "./asignaciones";
 import { tipoMaterial, type TipoMaterial } from "./despiece";
 import { disponibleDe, partesConRuta, pasoConAsignaciones, seAsignaCompleto } from "./flujo-mueble";
-import type { PasoRuta } from "./ruta";
+import type { AplicaRuta, PasoRuta } from "./ruta";
 import { cargarFlujoMuebles } from "./flujo-db";
+import type { Linea } from "./procesos";
 import { tandas } from "./tandas";
 
 // Lo que el carrito necesita saber de la base sobre cada ítem que lleva.
@@ -41,7 +42,7 @@ export interface RutaCarrito {
   pasos: PasoRuta[];
   // Versión para el bloqueo optimista de guardar_ruta_produccion (0 = aún no se guarda).
   version: number;
-  aplica: Record<Proceso, boolean>;
+  aplica: AplicaRuta;
   // Por paso: tiene asignaciones vigentes (no se quita).
   bloqueados: boolean[];
   // Ya trabajaba por partes con ruta propia (de antes): su ruta puede quedar vacía.
@@ -64,6 +65,7 @@ interface ItemFila {
   descripcion: string | null;
   cantidad_total: number;
   unidad: string | null;
+  tipo_material: string | null;
   estado_liberacion: string;
   eliminacion_solicitada_en: string | null;
   estado_revision: string | null;
@@ -75,9 +77,12 @@ interface ItemFila {
 
 // Estado real de los ítems del carrito y, de sus muebles liberados, lo que falta
 // por asignar. Lee con la sesión de quien consulta: RLS decide qué ve.
+// Con `linea` (usuario de Madera o de Metal) las rutas traen solo los pasos de su línea: lo que
+// elige y guarda es solo eso (guardar_ruta_produccion conserva lo de la otra).
 export async function cargarDatosCarrito(
   supabase: SupabaseClient,
-  itemIds: string[]
+  itemIds: string[],
+  opciones: { linea?: Linea | null } = {}
 ): Promise<DatosCarrito> {
   if (itemIds.length === 0) return { estados: {}, muebles: [], despieces: {}, rutas: {} };
 
@@ -85,7 +90,7 @@ export async function cargarDatosCarrito(
     supabase
       .from("planeacion_items")
       .select(
-        "id, item_code, tipo_registro, modelo, descripcion, cantidad_total, unidad, estado_liberacion, eliminacion_solicitada_en, estado_revision, pedido_versiones ( es_version_activa, pedidos ( cancelado_en, eliminado_en ) )"
+        "id, item_code, tipo_registro, modelo, descripcion, cantidad_total, unidad, tipo_material, estado_liberacion, eliminacion_solicitada_en, estado_revision, pedido_versiones ( es_version_activa, pedidos ( cancelado_en, eliminado_en ) )"
       )
       .in("id", itemIds)
       .returns<ItemFila[]>(),
@@ -112,7 +117,7 @@ export async function cargarDatosCarrito(
 
   // El flujo de todos los muebles vigentes: la ruta se elige antes de liberar.
   const [flujos, despieces] = await Promise.all([
-    cargarFlujoMuebles(supabase, mueblesVigentes),
+    cargarFlujoMuebles(supabase, mueblesVigentes, opciones),
     cargarDespieces(supabase, mueblesVigentes.map((f) => f.id)),
   ]);
   const rutas: Record<string, RutaCarrito> = Object.fromEntries(

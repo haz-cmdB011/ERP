@@ -4,7 +4,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { leer } from "@/lib/supabase/leer";
 import { nombreCategoria } from "@/lib/calidad/categorias";
-import { PROCESO_LABELS, hoyMexico, type EquipoProduccion } from "@/lib/produccion/asignaciones";
+import { hoyMexico, type EquipoProduccion } from "@/lib/produccion/asignaciones";
+import { nombreProceso } from "@/lib/produccion/procesos";
 import { cargarCalidadPorEquipo } from "@/lib/produccion/calidad-equipos-db";
 import { PERIODOS, inicioPeriodo, leerPeriodo, porcentaje, type MetricasEquipo } from "@/lib/produccion/calidad-equipos";
 import EstadoVacio from "@/components/estado-vacio";
@@ -142,7 +143,7 @@ export default async function CalidadPorEquipoPage({
                     <td className="px-3 py-2">
                       <span className="font-medium text-slate-900">{eq?.nombre ?? "Equipo"}</span>
                       <span className="block text-xs text-slate-500">
-                        {(eq?.procesos ?? []).map((p) => PROCESO_LABELS[p]).join(" y ")}
+                        {(eq?.procesos ?? []).map((p) => nombreProceso(p)).join(" y ")}
                         {eq?.es_planta ? " · planta" : eq?.encargado ? ` · ${eq.encargado}` : ""}
                         {eq && !eq.activo ? " · inactivo" : ""}
                       </span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { LINEA_LABELS } from "@/lib/produccion/procesos";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import Chevron from "@/components/chevron";
@@ -367,6 +368,22 @@ export function FilaMueble({
                   title={`${m.porPartes ? "Se asigna por partes." : "Se empezó por partes; lo nuevo va al mueble completo."} Muebles completos hasta ahora: ${encuadreMueble(m).completos} de ${m.cantidad}.`}
                 >
                   Por partes
+                </span>
+              )}
+              {/* Al de Metal: cómo va Madera, sin sus pasos (no los asigna ni los ve). */}
+              {m.otraLinea && m.otraLinea.estado !== "no_lleva" && (
+                <span
+                  className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${
+                    m.otraLinea.estado === "terminado" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                  }`}
+                  title={`${LINEA_LABELS[m.otraLinea.linea]} lleva ${m.otraLinea.entregado} de ${m.cantidad} terminados.`}
+                >
+                  {LINEA_LABELS[m.otraLinea.linea]}:{" "}
+                  {m.otraLinea.estado === "terminado"
+                    ? "completada"
+                    : m.otraLinea.estado === "en_proceso"
+                      ? "en proceso"
+                      : "sin empezar"}
                 </span>
               )}
             </span>
