@@ -53,3 +53,41 @@ export type ResultadoTabla = { tabla: string; filas: number; esperadas: number |
 export function tablasIncompletas(resultados: ResultadoTabla[]): ResultadoTabla[] {
   return resultados.filter((r) => r.error !== undefined || (r.esperadas !== null && r.filas !== r.esperadas));
 }
+
+// El 29 dic 2026 una descarga de Storage se quedó esperando para siempre (sin error y sin respuesta): el respaldo
+// nunca terminó, Windows lo cortó a la hora y no quedó aviso. Por eso toda petición tiene un límite de tiempo y una
+// descarga que falla se reintenta antes de darla por perdida.
+
+/** Un `fetch` que corta la petición (también la lectura de la respuesta) si pasa de `ms` milisegundos. */
+export function fetchConLimite(fetchBase: typeof fetch, ms: number): typeof fetch {
+  return (entrada, opciones) => {
+    const limite = AbortSignal.timeout(ms);
+    const senal = opciones?.signal ? AbortSignal.any([opciones.signal, limite]) : limite;
+    return fetchBase(entrada, { ...opciones, signal: senal });
+  };
+}
+
+/**
+ * Repite `hacer` hasta que salga sin `error` (o sin lanzar), como mucho `intentos` veces, esperando
+ * `esperar(n)` entre uno y otro. Devuelve el último resultado; si el último lanzó, lo convierte en `{ error }`.
+ */
+export async function conReintentos<T extends { error: unknown }>(
+  hacer: () => Promise<T>,
+  intentos: number,
+  esperar: (intento: number) => Promise<void>
+): Promise<T | { error: Error }> {
+  let ultimo: T | { error: Error } = { error: new Error("Sin intentos") };
+  for (let intento = 1; intento <= intentos; intento++) {
+    try {
+      ultimo = await hacer();
+      if (!ultimo.error) return ultimo;
+    } catch (error) {
+      ultimo = { error: error instanceof Error ? error : new Error(String(error)) };
+    }
+    if (intento < intentos) await esperar(intento);
+  }
+  return ultimo;
+}
+
+/** Cuántas descargas seguidas pueden fallar antes de suponer que se perdió la conexión y cortar el respaldo. */
+export const FALLOS_SEGUIDOS_MAXIMOS = 5;

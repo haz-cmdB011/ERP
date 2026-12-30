@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { nombreCarpetaRespaldo, tablasDeEspecificacion, tablasIncompletas } from "./respaldo";
+import {
+  conReintentos,
+  fetchConLimite,
+  nombreCarpetaRespaldo,
+  tablasDeEspecificacion,
+  tablasIncompletas,
+} from "./respaldo";
 
 describe("tablasDeEspecificacion", () => {
   const especificacion = {
@@ -67,5 +73,56 @@ describe("tablasIncompletas", () => {
         { tabla: "d", filas: 3, esperadas: null },
       ]).map((r) => r.tabla)
     ).toEqual(["b", "c"]);
+  });
+});
+
+describe("fetchConLimite", () => {
+  it("corta una petición que no responde", async () => {
+    const colgada: typeof fetch = (_e, opciones) =>
+      new Promise((_r, rechazar) => opciones?.signal?.addEventListener("abort", () => rechazar(opciones.signal!.reason)));
+    await expect(fetchConLimite(colgada, 20)("https://x.test")).rejects.toThrow();
+  });
+
+  it("deja pasar la que responde y respeta la señal propia", async () => {
+    let senal: AbortSignal | undefined;
+    const rapida: typeof fetch = async (_e, opciones) => {
+      senal = opciones?.signal ?? undefined;
+      return new Response("ok");
+    };
+    const propia = new AbortController();
+    const respuesta = await fetchConLimite(rapida, 1000)("https://x.test", { signal: propia.signal });
+    expect(await respuesta.text()).toBe("ok");
+    propia.abort();
+    expect(senal?.aborted).toBe(true);
+  });
+});
+
+describe("conReintentos", () => {
+  const sinEspera = async () => {};
+
+  it("reintenta hasta que sale bien", async () => {
+    let veces = 0;
+    const resultado = await conReintentos(async () => (++veces < 3 ? { error: "falló" } : { error: null, dato: 1 }), 3, sinEspera);
+    expect(veces).toBe(3);
+    expect(resultado).toEqual({ error: null, dato: 1 });
+  });
+
+  it("se rinde tras los intentos y devuelve el último error, también si lanzó", async () => {
+    let veces = 0;
+    const esperas: number[] = [];
+    const resultado = await conReintentos(
+      async () => {
+        veces++;
+        throw new Error("colgado");
+      },
+      3,
+      async (n) => {
+        esperas.push(n);
+      }
+    );
+    expect(veces).toBe(3);
+    expect(esperas).toEqual([1, 2]);
+    expect(resultado.error).toBeInstanceOf(Error);
+    expect((resultado.error as Error).message).toBe("colgado");
   });
 });
