@@ -81,6 +81,9 @@ npm run db:respaldo -- --sin-archivos # sin descargar los archivos (solo su list
   trae cada tabla, la última migración del repo y si quedó completo).
 - Compara las filas guardadas con las que cuenta la base; si algo no cuadra, lo dice y termina con error: **un
   respaldo que termina en error no sirve**, hay que repetirlo.
+- **No se queda colgado**: cada petición tiene 60 s de límite y cada archivo se reintenta 3 veces antes de darlo
+  por perdido; si fallan 5 descargas seguidas, termina con error (se perdió la conexión). El 29 dic 2026 una descarga
+  se quedó esperando para siempre y el respaldo nunca terminó: no había límite de tiempo.
 - El esquema (tablas, funciones, reglas) no va en el respaldo: está en `supabase/migrations/`.
 - **La carpeta `respaldos/` trae datos reales** (nombres, correos, recibos): está en `.gitignore` y nunca se sube
   a Git. Guárdala en un lugar seguro (el Drive de la empresa o un disco externo) y borra la copia local.

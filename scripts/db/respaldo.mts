@@ -12,11 +12,18 @@
 //
 // La carpeta respaldos/ trae datos reales (nombres, correos, recibos): está en .gitignore y NO se sube a
 // Git. Guárdala en un lugar seguro (Drive de la empresa, disco externo). Cómo restaurar: docs/operacion.md.
+//
+// Toda petición tiene un límite de tiempo (LIMITE_MS) y cada archivo se reintenta antes de darlo por perdido: el
+// 29 dic 2026 una descarga se quedó esperando para siempre y el respaldo nunca terminó. Si fallan varias descargas
+// seguidas, se corta con error (se perdió la conexión) en vez de seguir intentando una por una.
 
 import { createClient } from "@supabase/supabase-js";
 import { mkdirSync, writeFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  conReintentos,
+  FALLOS_SEGUIDOS_MAXIMOS,
+  fetchConLimite,
   nombreCarpetaRespaldo,
   tablasDeEspecificacion,
   tablasIncompletas,
@@ -25,6 +32,10 @@ import {
 } from "../../src/lib/respaldo/respaldo";
 
 const POR_PAGINA = 1000;
+const LIMITE_MS = 60_000; // por petición: la página de tabla o el archivo más grande tardan unos segundos
+const INTENTOS_POR_ARCHIVO = 3;
+const fetchLimitado = fetchConLimite(fetch, LIMITE_MS);
+const esperar = (intento: number) => new Promise<void>((listo) => setTimeout(listo, intento * 5_000));
 const sinArchivos = process.argv.includes("--sin-archivos");
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const clave = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -32,7 +43,10 @@ if (!url || !clave) {
   console.error("Faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY (usa: npm run db:respaldo).");
   process.exit(1);
 }
-const supabase = createClient(url, clave, { auth: { persistSession: false, autoRefreshToken: false } });
+const supabase = createClient(url, clave, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: fetchLimitado },
+});
 
 const carpeta = join("respaldos", nombreCarpetaRespaldo(new Date()));
 
@@ -43,7 +57,7 @@ function guardar(ruta: string, datos: unknown) {
 }
 
 async function leerTablas(): Promise<TablaRespaldo[]> {
-  const respuesta = await fetch(`${url}/rest/v1/`, { headers: { apikey: clave!, Authorization: `Bearer ${clave}` } });
+  const respuesta = await fetchLimitado(`${url}/rest/v1/`, { headers: { apikey: clave!, Authorization: `Bearer ${clave}` } });
   if (!respuesta.ok) throw new Error(`No se pudo leer la lista de tablas (HTTP ${respuesta.status}).`);
   return tablasDeEspecificacion(await respuesta.json());
 }
@@ -98,17 +112,35 @@ async function respaldarArchivos(): Promise<Archivo[]> {
   const { data: buckets, error } = await supabase.storage.listBuckets();
   if (error) throw new Error(`No se pudo leer los buckets: ${error.message}`);
   const archivos: Archivo[] = [];
+  let fallosSeguidos = 0;
   for (const bucket of buckets ?? []) {
     for (const { ruta, tamano } of await listarCarpeta(bucket.id, "")) {
       const archivo: Archivo = { bucket: bucket.id, ruta, tamano, descargado: false };
       if (!sinArchivos) {
-        const descarga = await supabase.storage.from(bucket.id).download(ruta);
-        if (descarga.error) archivo.error = descarga.error.message;
-        else {
+        const descarga = await conReintentos(
+          async () => {
+            const intento = await supabase.storage.from(bucket.id).download(ruta);
+            // La lectura del contenido también puede colgarse: va dentro del intento.
+            return intento.error ? intento : { error: null, contenido: Buffer.from(await intento.data.arrayBuffer()) };
+          },
+          INTENTOS_POR_ARCHIVO,
+          esperar
+        );
+        if (descarga.error || !("contenido" in descarga)) {
+          archivo.error = descarga.error instanceof Error ? descarga.error.message : String(descarga.error);
+          fallosSeguidos++;
+          if (fallosSeguidos >= FALLOS_SEGUIDOS_MAXIMOS) {
+            throw new Error(
+              `Fallaron ${fallosSeguidos} descargas seguidas (la última, ${bucket.id}/${ruta}: ${archivo.error}): ` +
+                "parece que se perdió la conexión. Vuelve a correr el respaldo."
+            );
+          }
+        } else {
           const destino = join(carpeta, "archivos", bucket.id, ruta);
           mkdirSync(dirname(destino), { recursive: true });
-          writeFileSync(destino, Buffer.from(await descarga.data.arrayBuffer()));
+          writeFileSync(destino, descarga.contenido);
           archivo.descargado = true;
+          fallosSeguidos = 0;
         }
       }
       archivos.push(archivo);
